@@ -235,7 +235,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # The release is pinned; the cooldown covers the dependencies it resolves at run time.
-        run: uvx --exclude-newer "5 days" zizmor@1.32.0 --format=github .github/
+        run: uvx --exclude-newer "5 days" zizmor@1.33.1 --format=github .github/
 
   scorecard:
     name: OSSF Scorecard
@@ -267,6 +267,6 @@ jobs:
           # .gitattributes export-ignores .github/workflows, so the default archive mode never sees the workflows.
           file_mode: git
 
-      - uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: results.sarif
