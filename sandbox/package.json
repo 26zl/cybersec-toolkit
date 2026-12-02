@@ -9,5 +9,5 @@
     "scope-smoke": "node scope-smoke.mjs"
   },
   "engines": { "node": ">=22" },
-  "dependencies": { "@ai-hero/sandcastle": "0.14.0" }
+  "dependencies": { "@ai-hero/sandcastle": "0.14.1" }
 }
