@@ -25,6 +25,7 @@ from _skill_text import (  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 # SKILL.md bodies above this size load as one block; 256 KiB flags only the extreme outliers.
 MAX_SKILL_BODY_BYTES = 256 * 1024
+AUTHORIZATION_NOTICE = "Use only for authorized security research, training, or assessment."
 SKILLS_DIR = ROOT / ".claude" / "skills"
 INDEX = SKILLS_DIR / "SKILLS.md"
 CURATION_MD = SKILLS_DIR / "CURATION.md"
@@ -181,6 +182,31 @@ def _validate_tool_grants(skill_dirs: list[Path], errors: list[str]) -> None:
             )
 
 
+def _validate_authorization_notice(skill_dirs: list[Path], errors: list[str]) -> None:
+    """Every offensive-* skill description states that it is for authorized work only."""
+    for skill_dir in skill_dirs:
+        skill_file = skill_dir / "SKILL.md"
+        if not skill_dir.name.startswith("offensive-") or not skill_file.is_file():
+            continue
+        fields = _frontmatter(skill_file.read_text(encoding="utf-8", errors="replace")) or {}
+        if AUTHORIZATION_NOTICE not in " ".join(fields.get("description", "").split()):
+            errors.append(f"{skill_file.relative_to(ROOT)}: description lacks {AUTHORIZATION_NOTICE!r}")
+
+
+def _validate_large_bodies(skill_dirs: list[Path], errors: list[str]) -> None:
+    """The whole body loads on activation, so a very large one is left for the user to run by name."""
+    for skill_dir in skill_dirs:
+        skill_file = skill_dir / "SKILL.md"
+        if not skill_file.is_file() or skill_file.stat().st_size <= MAX_SKILL_BODY_BYTES:
+            continue
+        fields = _frontmatter(skill_file.read_text(encoding="utf-8", errors="replace")) or {}
+        if fields.get("disable-model-invocation", "").lower() != "true":
+            errors.append(
+                f"{skill_file.relative_to(ROOT)}: SKILL.md is {skill_file.stat().st_size // 1024} KiB; "
+                "set disable-model-invocation: true or split it into references/"
+            )
+
+
 def _validate_curation(skill_dirs: list[Path], errors: list[str]) -> None:
     expected_names = {skill_dir.name for skill_dir in skill_dirs}
 
@@ -312,7 +338,6 @@ def main() -> int:
     check_args(set(), "usage: validate_claude_skills.py")
     errors: list[str] = []
     spec_warnings: list[str] = []
-    size_warnings: list[str] = []
 
     if not SKILLS_DIR.is_dir():
         print(f"ERROR: missing skills directory: {SKILLS_DIR.relative_to(ROOT)}")
@@ -347,16 +372,14 @@ def main() -> int:
             spec_warnings.append(
                 f"{skill_file.relative_to(ROOT)}: description is {len(description)} chars (>1024 spec guidance)"
             )
-        # The whole body loads on activation; very large bodies belong in references/.
-        body_size = skill_file.stat().st_size
-        if body_size > MAX_SKILL_BODY_BYTES:
-            size_warnings.append(f"{skill_file.relative_to(ROOT)}: SKILL.md is {body_size // 1024} KiB")
 
     python_script_count = _validate_python_scripts(skill_dirs, errors)
     powershell_script_count, powershell_skipped = _validate_powershell_scripts(skill_dirs, errors)
     _validate_no_links(skill_dirs, errors)
     _validate_visible_text(skill_dirs, errors)
     _validate_tool_grants(skill_dirs, errors)
+    _validate_authorization_notice(skill_dirs, errors)
+    _validate_large_bodies(skill_dirs, errors)
     _validate_curation(skill_dirs, errors)
     _validate_third_party_notices(skill_dirs, errors)
     _validate_plugin_manifests(skill_dirs, errors)
@@ -388,12 +411,6 @@ def main() -> int:
     if spec_warnings:
         print(f"NOTE: {len(spec_warnings)} skill(s) exceed the agentskills.io 1024-char description guidance:")
         for warning in spec_warnings:
-            print(f"  - {warning}")
-    if size_warnings:
-        print(
-            f"NOTE: {len(size_warnings)} SKILL.md file(s) exceed {MAX_SKILL_BODY_BYTES // 1024} KiB; split them into references/:"
-        )
-        for warning in size_warnings:
             print(f"  - {warning}")
     if errors:
         print(f"FAILED: {len(errors)} issue(s) found")

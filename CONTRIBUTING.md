@@ -26,8 +26,9 @@ Dev dependencies:
 # Shell linting
 sudo apt install shellcheck
 
-# MCP server (requires uv; the version matches the Dockerfile pin)
-curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.10/install.sh -o uv-install.sh
+# MCP server (requires uv; the installer is the release the Dockerfile pins)
+uv_version=$(sed -n 's#^FROM ghcr\.io/astral-sh/uv:\([0-9.]*\)@.*#\1#p' Dockerfile)
+curl --proto '=https' --tlsv1.2 -LsSf "https://astral.sh/uv/$uv_version/install.sh" -o uv-install.sh
 # review uv-install.sh, then:
 sh uv-install.sh
 # or: pipx install uv
@@ -57,7 +58,9 @@ make setup    # submodules, locked MCP deps, sandbox deps, skill mirror
    {"name": "toolname", "method": "apt|pipx|go|cargo|gem|git|binary|source|docker|npm|snap|special", "module": "web", "url": "https://github.com/owner/repo"}
    ```
 
-3. Validate locally (the first must be clean; run the others when their data changed):
+3. Update the tool counts for the module and the install method in `README.md`, then validate
+   locally (the first must be clean, and it checks those counts; run the others when their data
+   changed):
 
    ```bash
    python3 scripts/validate_tools_config.py --strict   # 0 errors, 0 warnings

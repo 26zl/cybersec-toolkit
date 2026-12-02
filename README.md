@@ -8,15 +8,15 @@
 [![Docker image](https://img.shields.io/badge/ghcr.io-cybersec--toolkit-2496ED?logo=docker&logoColor=white)](https://github.com/26zl/cybersec-toolkit/pkgs/container/cybersec-toolkit)
 [![Glama score](https://glama.ai/mcp/servers/26zl/cybersec-toolkit/badges/score.svg)](https://glama.ai/mcp/servers/26zl/cybersec-toolkit)
 
-![Cybersec Toolkit by 26zl: the security toolkit AI agents can drive. One command installs 670+ tools, and an MCP server runs them in a disposable Kata VM under rules you set. 18 modules, 15 profiles, 15 MCP tools, 880 agent skills.](assets/social-preview.png)
+![Cybersec Toolkit by 26zl: the security toolkit AI agents can drive. One command installs 670+ tools, and an MCP server runs them in a disposable sandbox VM under rules you set. 18 modules, 15 profiles, 15 MCP tools, 880 agent skills.](assets/social-preview.png)
 
-__A security toolkit that AI agents can drive, under rules you set.__ One command installs 670+ security tools on Linux or Termux. An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server lets Claude Code, Codex, Gemini CLI, OpenCode, and other MCP clients discover, recommend, and run those tools through a governed execution path, inside a disposable Kata Containers VM by default. 880 Agent Skills supply the methodology for CTF, pentest, bug bounty, DFIR, and blue-team work.
+__A security toolkit that AI agents can drive, under rules you set.__ One command installs 670+ security tools on Linux or Termux. An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server lets Claude Code, Codex, Gemini CLI, OpenCode, and other MCP clients discover, recommend, and run those tools through a governed execution path, inside a disposable VM sandbox by default. 880 Agent Skills supply the methodology for CTF, pentest, bug bounty, DFIR, and blue-team work.
 
 | Component | What you get |
 | --------- | ------------ |
 | [Installer](#installer) | 670+ tools in 18 modules, 15 profiles, and 12 install methods for Debian/Ubuntu/Kali/Parrot, Fedora/RHEL, Arch, openSUSE, and Termux |
 | [MCP server](#mcp-server) | 15 tools for discovery, advice, and governed execution; external targets and script execution are off by default |
-| [Sandbox](#sandbox-and-host-mode) | One Kata Containers VM per session by default; `--local` runs the server on the host |
+| [Sandbox](#sandbox-and-host-mode) | A disposable VM with its own kernel for every session by default; `--local` runs the server on the host |
 | [Agent Skills](#agent-skills) | 880 skills (31 project-authored, 849 curated), also installable as a Claude Code plugin |
 
 > __What makes it different:__ most toolkits stop at _installing_ tools. Here an AI can also _drive_ them: infer the problem type, pick tools from every module and profile, and work through the problem with you step by step. When you explicitly authorize it, the same toolchain runs an autonomous solver loop. __Companion by default; autonomous only when you ask.__ It complements Kali, Parrot, or BlackArch rather than replacing them: it runs on the machine you already have, Termux included.
@@ -37,25 +37,25 @@ __2. Connect an AI client.__ The tracked configs for Claude Code (`.mcp.json`, a
 
 | Mode | Tools run | Host needs | One-time setup |
 | ---- | --------- | ---------- | -------------- |
-| Sandbox (default) | In a disposable Kata VM, from the sandbox image | Linux with KVM, Docker 23+ with a Kata runtime, Node.js 22+ | `make sandbox-image`, then `npm --prefix sandbox ci --ignore-scripts` |
+| Sandbox (default) | In a disposable VM, from the sandbox image | Linux with KVM, Docker 23+ with the Kata Containers runtime, Node.js 22+ | `make sandbox-image`, then `npm --prefix sandbox ci --ignore-scripts` |
 | Host (`--local`) | As your user, with the tools `install.sh` installed | [uv](https://docs.astral.sh/uv/) | Add `--local` to the launcher, or set `CYBERSEC_SANDBOX_MODE=local` in the client's `env` |
 
-Kata needs KVM: on macOS, on Windows, and in VMs without nested virtualization, use host mode.
+The sandbox needs KVM: on macOS, on Windows, and in VMs without nested virtualization, use host mode.
 
 __3. Restart the client.__ The 15 tools appear (`/mcp` in Claude Code). Then ask for what you need, for example "triage this binary" or "map the attack surface of my lab at 10.10.0.0/24".
 
 ## How it works
 
-Two entry points share one tool registry. An __operator__ runs the bash installer to put tools on disk: on the host, or into the sandbox image at build time. An __AI agent__ talks to the MCP server, which runs inside a Kata VM by default, to discover, recommend, and execute those tools through one governed path. `tools_config.json` is the registry: the MCP server reads it, and CI validators keep it in step with the module arrays the installer works from, along with the rest of the Python and bash sides.
+Two entry points share one tool registry. An __operator__ runs the bash installer to put tools on disk: on the host, or into the sandbox image at build time. An __AI agent__ talks to the MCP server, which runs inside a disposable VM by default, to discover, recommend, and execute those tools through one governed path. `tools_config.json` is the registry: the MCP server reads it, and CI validators keep it in step with the module arrays the installer works from, along with the rest of the Python and bash sides.
 
 <!-- Rendered from assets/how-it-works.mmd so it displays consistently everywhere.
      Re-render with:
      npm_config_cache=/tmp/cybersec-npm-cache npx --yes \
        --package @mermaid-js/mermaid-cli@11.16.0 mmdc \
        -i assets/how-it-works.mmd -o assets/how-it-works.png -t dark -b "#0d1117" -s 3 -->
-![How it works: an operator runs the bash installer to put tools on disk; an AI client goes through the launcher to the MCP server, which runs in a Kata VM by default or on the host with --local, to discover, recommend, and execute them. The server reads the tools_config.json registry, runs the installed tools and records every call in a host audit log that the agent guard hook reads. CI validation sits between the installer, the registry and the server, and Agent Skills reach the client outside the execution path.](assets/how-it-works.png)
+![How it works: an operator runs the bash installer to put tools on disk; an AI client goes through the launcher to the MCP server, which runs in a sandbox VM by default or on the host with --local, to discover, recommend, and execute them. The server reads the tools_config.json registry, runs the installed tools and records every call in a host audit log that the agent guard hook reads. CI validation sits between the installer, the registry and the server, and Agent Skills reach the client outside the execution path.](assets/how-it-works.png)
 
-Solid arrows are runtime or installation actions; dashed lines are validation and context relationships. Client configurations enter through the root-aware launcher. By default it starts `sandbox/mcp.mjs`, which boots a disposable VM through a [Sandcastle](https://github.com/mattpocock/sandcastle) Kata provider (`sandbox/kata.mjs`) and bridges the client's stdio to the server inside; with `--local` it starts the server on the host. Two boundaries are opt-in: a scope file makes the VM a network boundary, and `CYBERSEC_LOCAL_SANDBOX=1` starts every host-mode tool and script inside bubblewrap. `security.py` governs `run_tool` and `run_pipeline` through the allowlist, argument checks, and network policy without invoking a shell. `run_script` is a separate, disabled-by-default capability that runs arbitrary code. Every call is recorded in a hash-chained audit log on the host, and `scripts/agent-guard.sh`, a client-side hook, reads that log to send target work through an advisor before a security tool is run from the client's own shell. Agent Skills stay outside the execution path: `.claude/skills/` is canonical, and `scripts/sync-skills.sh` generates `.agents/skills/` for clients that read the portable mirror. Target work ends in a local, git-ignored writeup under `writeups/`. Mermaid source: [`assets/how-it-works.mmd`](assets/how-it-works.mmd).
+Solid arrows are runtime or installation actions; dashed lines are validation and context relationships. Client configurations enter through the root-aware launcher. By default it starts `sandbox/mcp.mjs`, which boots a disposable VM through a [Sandcastle](https://github.com/mattpocock/sandcastle) sandbox provider (`sandbox/kata.mjs`) and bridges the client's stdio to the server inside; with `--local` it starts the server on the host. Two boundaries are opt-in: a scope file makes the VM a network boundary, and `CYBERSEC_LOCAL_SANDBOX=1` starts every host-mode tool and script inside bubblewrap. `security.py` governs `run_tool` and `run_pipeline` through the allowlist, argument checks, and network policy without invoking a shell. `run_script` is a separate, disabled-by-default capability that runs arbitrary code. Every call is recorded in a hash-chained audit log on the host, and `scripts/agent-guard.sh`, a client-side hook, reads that log to send target work through an advisor before a security tool is run from the client's own shell. Agent Skills stay outside the execution path: `.claude/skills/` is canonical, and `scripts/sync-skills.sh` generates `.agents/skills/` for clients that read the portable mirror. Target work ends in a local, git-ignored writeup under `writeups/`. Mermaid source: [`assets/how-it-works.mmd`](assets/how-it-works.mmd).
 
 ## Trust & safety
 
@@ -63,7 +63,7 @@ What runs, and what is gated:
 
 - __Default-safe MCP.__ `CYBERSEC_MCP_ALLOW_EXTERNAL=0` rejects network targets that do not resolve to private or loopback ranges, and `CYBERSEC_MCP_ALLOW_SCRIPTS=0` disables `run_script`. External scopes and scripting are explicit opt-ins.
 - __One gate for governed execution__ (`mcp_server/security.py`): registry allowlist, no shell (`create_subprocess_exec`, never `shell=True`), argument sanitization, a per-tool blocked-flag denylist (e.g. `sqlmap --os-shell`, `nmap -iL`, file-list and target-injection flags), target and network policy, rate limiting, output caps, and timeouts. The policy knows enough CLI grammar to tell a target from a header, wordlist, output path, or target-list flag. Tool output reaches the model without terminal escape sequences or LLM control markers, and lines addressed to an AI reader are flagged.
-- __Tools run in a disposable VM by default.__ The launcher boots a [Kata Containers](docs/SANDBOX.md) VM with its own kernel, no host filesystem beyond an optional `CYBERSEC_SANDBOX_WORKSPACE` mount, no Docker socket, a non-root user with every capability dropped, and memory, CPU, and process limits. It is destroyed when the client disconnects. Startup fails closed instead of falling back to the host; `--local` is the explicit opt-out.
+- __Tools run in a disposable VM by default.__ The launcher boots a [lightweight VM](docs/SANDBOX.md) with its own kernel, no host filesystem beyond an optional `CYBERSEC_SANDBOX_WORKSPACE` mount, no Docker socket, a non-root user with every capability dropped, and memory, CPU, and process limits. It is destroyed when the client disconnects. Startup fails closed instead of falling back to the host; `--local` is the explicit opt-out.
 - __A scope file makes the VM a network boundary.__ `CYBERSEC_SANDBOX_SCOPE` names a file listing the addresses, ranges, names and ports of the engagement. The launcher loads it as a default-deny firewall inside the VM before the server starts, and refuses to start if it cannot; tools, their child processes and `run_script` bodies all sit behind it and cannot change it ([details and limits](docs/SANDBOX.md#network-scope)).
 - __Know the limits.__ Without a scope file the VM reaches whatever its Docker network reaches, and `CYBERSEC_MCP_ALLOW_EXTERNAL` is a preflight check on resolved addresses, not a firewall (`CYBERSEC_SANDBOX_NETWORK=none` removes the network). Inside the VM, and on your host in `--local` mode, allowed tools run with the server user's permissions, and some of them spawn child processes or load plugins. `--local` mode has no firewall of its own; `CYBERSEC_LOCAL_SANDBOX=1` at least starts its tools inside bubblewrap, without your credential stores, the agent client's configuration or other processes ([what it covers](docs/SANDBOX.md#host-mode-behind-bubblewrap)).
 - __Tool output goes to your model provider.__ Whatever a tool prints — scan results, page content, and any credential or personal data it finds on a target — is returned to the AI client and sent to the model it uses. By default only the local audit log is redacted; set `CYBERSEC_MCP_REDACT_OUTPUT=1` to also redact credential-shaped strings from what the client receives. If an engagement's rules forbid sharing client data with a third party, drive the server from a local model (see [AI clients](docs/AI_CLIENTS.md)).
@@ -137,7 +137,7 @@ sudo ./install.sh -v                    # Verbose / debug output
 
 `--tool` installs only the named tool, without the full dependency setup, and logs to `cybersec_tool.log` in the checkout. `--skip-heavy` skips only the wireless module's `gnuradio` and `gqrx-sdr` packages. Dry-run time estimates count install entries across methods, so they can exceed the de-duplicated 670+ tool registry.
 
-Tuning variables (environment): `GITHUB_TOOL_DIR` (default `/opt`, `~/tools` on Termux) sets where repositories are cloned; `GO_MIN_VERSION` (default `1.21`), `PYTHON_MIN_VERSION` / `PYTHON_TRY_MAX` (`3.11` / `3.13`) and `NODE_MIN_VERSION` (`22`) set the runtime versions the bootstrap accepts; `ZYPPER_REFRESH_ATTEMPTS` / `ZYPPER_REFRESH_DELAY` (`3` / `15` seconds, doubling) tune openSUSE metadata retries; `CYBERSEC_ZYPPER_AUTO_IMPORT_KEYS=1` trusts new repository keys on refresh (see the [supply chain model](#supply-chain-model)); `CYBERSEC_ALLOW_PPA=0` stops the installer from adding the third-party deadsnakes PPA on Ubuntu (see the [supply chain model](#supply-chain-model)); `PKG_AUTOREMOVE=1` adds `apt-get autoremove` to package removal (`remove.sh --remove-deps` sets it).
+Tuning variables (environment): `GITHUB_TOOL_DIR` (default `/opt`, `~/tools` on Termux) sets where repositories are cloned; `GO_MIN_VERSION` (default `1.21`), `PYTHON_MIN_VERSION` / `PYTHON_TRY_MAX` (`3.11` / `3.13`) and `NODE_MIN_VERSION` (`22`) set the runtime versions the bootstrap accepts; `ZYPPER_REFRESH_ATTEMPTS` / `ZYPPER_REFRESH_DELAY` (`3` / `15` seconds, doubling) tune openSUSE metadata retries; `CYBERSEC_ZYPPER_AUTO_IMPORT_KEYS=1` trusts new repository keys on refresh (see the [supply chain model](#supply-chain-model)); `CYBERSEC_ALLOW_PPA=0` stops the installer from adding the third-party deadsnakes PPA on Ubuntu (see the [supply chain model](#supply-chain-model)); `CYBERSEC_TRY_BROKEN=1` attempts the tools whose `tools_config.json` entry carries a `broken` reason, which the installer otherwise skips and `verify.sh` lists apart from missing tools; `PKG_AUTOREMOVE=1` adds `apt-get autoremove` to package removal (`remove.sh --remove-deps` sets it).
 
 </details>
 
@@ -207,9 +207,9 @@ Docker and C2 show what each profile enables by default. A profile that enables 
 
 | Module | Tools | Description |
 | ------ | ----- | ----------- |
-| `misc` | 40 | Post-exploitation, social engineering, wordlists, resources, C2 (Docker + Loki) |
+| `misc` | 39 | Post-exploitation, social engineering, wordlists, resources, C2 (Docker + Loki) |
 | `networking` | 58 | Port scanning, packet capture, tunneling, MITM, protocol tools |
-| `recon` | 82 | Subdomain enumeration, OSINT, DNS, automated recon frameworks |
+| `recon` | 83 | Subdomain enumeration, OSINT, DNS, automated recon frameworks |
 | `web` | 60 | Vulnerability scanning, fuzzing, SQLi, XSS, CMS scanners, API testing |
 | `crypto` | 15 | RSA attacks, cipher analysis, hash attacks, constraint solving |
 | `pwn` | 36 | Exploit frameworks, binary exploitation, fuzzing, payload generation |
@@ -223,7 +223,7 @@ Docker and C2 show what each profile enables by default. A profile that enables 
 | `containers` | 15 | Docker/Kubernetes security (Grype, Syft, Kubescape, kubeaudit) |
 | `blueteam` | 40 | IDS/IPS, SIEM, incident response, threat intelligence, hardening, malware analysis (YARA, ClamAV, FLOSS, Capa, Loki) |
 | `mobile` | 18 | Android/iOS app testing, APK analysis, MobSF (Docker) |
-| `blockchain` | 15 | Smart contract auditing (Slither, Mythril, Foundry, Aderyn), blockchain forensics, Echidna (Docker) |
+| `blockchain` | 14 | Smart contract auditing (Slither, Mythril, Foundry), blockchain forensics, Echidna (Docker) |
 | `llm` | 14 | LLM red teaming, prompt injection, jailbreak testing, AI vulnerability scanning |
 
 <details>
@@ -231,14 +231,14 @@ Docker and C2 show what each profile enables by default. A profile that enables 
 
 | Method | Count | Examples |
 | ------ | ----- | ------- |
-| Git clone | 193 | GitHub repos with auto-setup, resources, wordlists |
-| System packages (apt/dnf/pacman/zypper) | 172 | nmap, wireshark, john, hashcat |
-| pipx | 137 | sqlmap, impacket, bloodhound, volatility3 |
+| Git clone | 194 | GitHub repos with auto-setup, resources, wordlists |
+| System packages (apt/dnf/pacman/zypper) | 173 | nmap, wireshark, john, hashcat |
+| pipx | 136 | sqlmap, impacket, bloodhound, volatility3 |
 | Go install | 63 | nuclei, subfinder, ffuf, httpx |
 | Binary release | 54 | gitleaks, chainsaw, findomain, FLOSS, Capa, Loki, Syft, Kubescape |
 | Build from source | 25 | massdns, duplicut, AFLplusplus, honggfuzz |
-| Docker | 13 | Empire, MobSF, BeEF, BloodHound, TheHive, Cortex, PentAGI |
-| Cargo (Rust) | 8 | feroxbuster, RustScan, pwninit, yara-x-cli |
+| Docker | 12 | Empire, MobSF, BeEF, BloodHound, TheHive, Cortex, PentAGI |
+| Cargo (Rust) | 7 | feroxbuster, RustScan, pwninit, yara-x-cli |
 | Ruby gem | 6 | wpscan, evil-winrm, brakeman |
 | npm | 6 | promptfoo, apk-mitm, surya, solgraph, rea-agents |
 | Special | 5 | Metasploit, Foundry, Steampipe, patator (curl-pipe installers), crypto venv bootstrap |
@@ -349,9 +349,10 @@ The installer downloads and runs code from the internet. On Linux it runs as roo
 - __Binary releases__: SHA256-verified using upstream checksum files, exact-asset GitHub release digests, or reviewed repository/tag/asset checksums in `lib/release_checksums.tsv`. A mismatch always fails; `--require-checksums` or `--production` also fails when verification data is unavailable. These checks establish download integrity, not independent publisher authentication. `--fast` skips ordinary release verification and cannot be combined with strict flags; private runtime dependencies always require verification.
 - __Runtime bootstraps__: the rustup, uv, and cargo-binstall installers and NodeSource's setup script (run as root) are fetched over HTTPS and sanity-checked before they run, but not signature-verified; in strict mode (`--production`/`--require-checksums`) the rustup, uv, and cargo-binstall installers are skipped when they would run as root (i.e. without `sudo` from a normal user), and NodeSource's script is always skipped in favour of the distro's signed `nodejs`/`npm`. cargo-binstall then downloads prebuilt Rust binaries where available; `--skip-source` skips its installer on a fresh host, so Rust tools compile from crates.io.
 - __Go SDK__: installed only when the system Go is older than `GO_MIN_VERSION`, and then kept until go.dev publishes a newer release. The tarball is SHA256-verified against go.dev, or against checksums embedded for the fallback release when go.dev's API cannot be reached; strict mode fails when neither is available.
-- __Git repos__: cloned at HEAD; the repo's own `setup.py` is never run. `requirements.txt` installs into a per-repo venv as the invoking user, where dependency sdists can still build, and outside strict mode (`--production` or `--require-checksums`) a failed pinned install is retried with `==` relaxed to `>=`.
+- __Git repos__: cloned at HEAD. The installer builds a repo only where `lib/installers.sh` maps a build, as the invoking user: the Python build (`setup.py` or `pyproject.toml`) of the CLI packages in `_GIT_PYTHON_ENTRY_POINTS`, theHarvester's `uv sync --locked`, and the commands in `_GIT_BUILD_COMMANDS` (such as `make` or a Gradle wrapper). `requirements.txt` installs into a per-repo venv as the invoking user, where dependency sdists can still build, and outside strict mode (`--production` or `--require-checksums`) a failed pinned install is retried with `==` relaxed to `>=`.
 - __deadsnakes PPA__: on Ubuntu the installer may add the third-party deadsnakes PPA (as root) to get a newer Python for pipx. It is never added on other distros or in strict mode (`--production`/`--require-checksums`); `CYBERSEC_ALLOW_PPA=0` opts out and pipx then uses the system Python.
 - __Build from source__: runs `make` as the invoking user, not root. Review what you build.
+- __Older Python for some tools__: a tool listed in `TOOL_PYTHON_VERSIONS` (`lib/common.sh`) installs with that Python release when the system one is newer: a `python3.X` on PATH first, otherwise a python-build-standalone build. pipx fetches it as root into `$PIPX_HOME/py` and checks it against the SHA-256 GitHub publishes for the asset (pipx before 1.5 cannot fetch; 1.5 to 1.7 check the release's `.sha256` file); for a git clone, uv fetches it as the invoking user into the clone and checks it against the hashes built into uv.
 - __MCP Python dependencies__: resolved by `uv` with a 5-day `exclude-newer` window, and Dependabot waits the same 5 days. This does not apply to the security tools themselves, which follow their upstream release channels.
 - __Toolkit Docker images__: Ubuntu and uv are digest-pinned; apt packages resolve from the current signed Ubuntu repositories, so rebuilds are not bit-for-bit reproducible.
 - __Optional tool images__: pulled by mutable tags, several of them `latest`. `--production` does not pin or verify them.
@@ -472,7 +473,7 @@ The agent can query every tool and its install state, chain governed tool calls,
 
 ### Sandbox and host mode
 
-`scripts/mcp-launch.sh` starts the server inside a Kata Containers VM unless you pass `--local` or set `CYBERSEC_SANDBOX_MODE=local`. The VM is created by a [Sandcastle](https://github.com/mattpocock/sandcastle) isolated-sandbox provider (`sandbox/kata.mjs`) that pins the Kata runtime; the same provider can also back a Sandcastle agent-orchestration loop instead of an MCP client. Startup fails closed: a missing runtime, sandbox image, KVM device, Node.js, or launcher dependency, an image built from older server sources, or a scope that cannot be enforced stops the server with the reason instead of falling back to the host. `./install.sh --doctor` reports sandbox readiness. Setup, tuning, and the threat model are in [`docs/SANDBOX.md`](docs/SANDBOX.md).
+`scripts/mcp-launch.sh` starts the server inside a disposable VM unless you pass `--local` or set `CYBERSEC_SANDBOX_MODE=local`. The VM runs on [Kata Containers](https://katacontainers.io/) and is created by a [Sandcastle](https://github.com/mattpocock/sandcastle) isolated-sandbox provider (`sandbox/kata.mjs`); the same provider can also back a Sandcastle agent-orchestration loop instead of an MCP client. Startup fails closed: a missing runtime, sandbox image, KVM device, Node.js, or launcher dependency, an image built from older server sources, or a scope that cannot be enforced stops the server with the reason instead of falling back to the host. `./install.sh --doctor` reports sandbox readiness. Setup, tuning, and the threat model are in [`docs/SANDBOX.md`](docs/SANDBOX.md).
 
 - __The VM has its own tool set.__ The sandbox image ships the MCP server plus `file`, `git`, `binutils`, `nmap`, `curl`, and Python. Tools installed on the host are not visible inside it, and `check_installed` and the advisors report the guest's tools. Bake a profile into the image instead, and rebuild after pulling server changes, because the image carries its own copy of the server:
 
@@ -511,7 +512,7 @@ Claude Code reads the tracked `.mcp.json`:
 The login shell (`bash -lc`) picks up `node` and `uv` from your profile, so profile scripts must not print to stdout, which carries the MCP protocol. Other clients use the same launcher; from any directory:
 
 ```bash
-bash /path/to/cybersec-toolkit/scripts/mcp-launch.sh           # Kata VM (default)
+bash /path/to/cybersec-toolkit/scripts/mcp-launch.sh           # sandbox VM (default)
 bash /path/to/cybersec-toolkit/scripts/mcp-launch.sh --local   # host, no VM boundary
 ```
 
@@ -525,7 +526,7 @@ Start with this one server and keep scripts and external targets off unless you 
 <details>
 <summary><strong>Connect from WSL (e.g. Kali Linux)</strong></summary>
 
-The server speaks stdio, so a Windows client can launch it inside WSL. This runs it directly in WSL, without the Kata VM (the equivalent of `--local`):
+The server speaks stdio, so a Windows client can launch it inside WSL. This runs it directly in WSL, without the sandbox VM (the equivalent of `--local`):
 
 ```json
 {
@@ -549,7 +550,7 @@ Use a clone inside the WSL filesystem, or run `scripts/sync-wsl.sh` from a Windo
 <details>
 <summary><strong>Connect from Docker</strong></summary>
 
-Runs the server in the installer image. This is an ordinary container, not the Kata VM, and its user has passwordless sudo:
+Runs the server in the installer image. This is an ordinary container, not the sandbox VM, and its user has passwordless sudo:
 
 ```json
 {

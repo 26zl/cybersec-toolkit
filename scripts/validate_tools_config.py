@@ -9,6 +9,7 @@ Usage:
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
@@ -20,6 +21,7 @@ MODULES_DIR = ROOT / "modules"
 INSTALLERS_PATH = ROOT / "lib" / "installers.sh"
 SHARED_PATH = ROOT / "lib" / "shared.sh"
 CONFIG_PATH = ROOT / "tools_config.json"
+README_PATH = ROOT / "README.md"
 
 ALL_MODULES = [
     "shared",  # pseudo-module: lib/shared.sh base dependencies
@@ -68,6 +70,12 @@ APT_SUFFIXES = {"PACKAGES", "BASE_PACKAGES", "HEAVY_PACKAGES"}
 # C2_GIT: the INCLUDE_C2-gated git array in modules/misc.sh (same git semantics).
 GIT_SUFFIXES = {"GIT", "C2_GIT"}
 
+REGISTRY_FIELDS = {"name", "method", "module", "url", "broken"}
+
+# Methods whose install arrays name each tool exactly as the registry does, so the installer can
+# skip one marked "broken" (install.sh _drop_known_broken); elsewhere the mark would not be honored.
+BROKEN_METHODS = {"apt", "pipx", "cargo", "gem", "npm", "git"}
+
 VALID_METHODS = {
     "apt",
     "pipx",
@@ -89,6 +97,68 @@ NAME_ALIASES = {
     "heimdall": "heimdall-rs",
     "osqueryi": "osquery",
 }
+
+# Row labels of the README "Method | Count" table, mapped to registry method names.
+README_METHOD_ROWS = {
+    "Git clone": "git",
+    "System packages (apt/dnf/pacman/zypper)": "apt",
+    "pipx": "pipx",
+    "Go install": "go",
+    "Binary release": "binary",
+    "Build from source": "source",
+    "Docker": "docker",
+    "Cargo (Rust)": "cargo",
+    "Ruby gem": "gem",
+    "npm": "npm",
+    "Special": "special",
+    "Snap": "snap",
+}
+
+
+def readme_table(text, header):
+    """Return the first two cells of each body row of the Markdown table whose header starts with ``header``."""
+    rows, inside = [], False
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            if inside:
+                break
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if not inside:
+            inside = tuple(cells[:2]) == header
+            continue
+        if set(cells[0]) <= set("-: "):
+            continue
+        rows.append((cells[0], cells[1] if len(cells) > 1 else ""))
+    return rows
+
+
+def readme_count_errors(config, text):
+    """Compare the README's per-module and per-method tool counts with the registry."""
+    problems = []
+    for header, field, name_of in (
+        (("Module", "Tools"), "module", lambda cell: cell.strip("`")),
+        (("Method", "Count"), "method", README_METHOD_ROWS.get),
+    ):
+        actual = Counter(entry.get(field) for entry in config)
+        rows = readme_table(text, header)
+        if not rows:
+            problems.append(f"README.md has no '| {header[0]} | {header[1]} |' table")
+            continue
+        listed = set()
+        for cell, count in rows:
+            name = name_of(cell)
+            if name not in actual:
+                problems.append(f"README.md {field} row '{cell}' matches no {field} in tools_config.json")
+                continue
+            listed.add(name)
+            if count != str(actual[name]):
+                problems.append(
+                    f"README.md lists {count} tools for {field} '{name}'; tools_config.json has {actual[name]}"
+                )
+        for name in sorted(set(actual) - listed):
+            problems.append(f"README.md {field} table has no row for '{name}' ({actual[name]} in tools_config.json)")
+    return problems
 
 
 # Bash parsing helpers
@@ -425,6 +495,22 @@ def extract_module_tools(module_name):
     return tools
 
 
+def registry_field_errors(entry):
+    """Errors in an entry's fields: an unknown key, or a "broken" mark the installer cannot honor."""
+    name = entry.get("name")
+    errors = [f"Unknown field '{field}' for '{name}'" for field in sorted(set(entry) - REGISTRY_FIELDS)]
+    if "broken" in entry:
+        reason = entry["broken"]
+        if not isinstance(reason, str) or not reason.strip() or any(c in reason for c in "\t\n\r"):
+            errors.append(f"'broken' for '{name}' must be a one-line reason")
+        if entry.get("method") not in BROKEN_METHODS:
+            errors.append(
+                f"'broken' for '{name}' is not honored for method '{entry.get('method')}' "
+                f"(only {', '.join(sorted(BROKEN_METHODS))})"
+            )
+    return errors
+
+
 def validate(strict=False):
     """Cross-validate tools_config.json against module files. Return exit code.
 
@@ -464,6 +550,9 @@ def validate(strict=False):
             errors += 1
         if entry.get("module") not in ALL_MODULES:
             print(f"ERROR: Invalid module '{entry.get('module')}' for '{entry.get('name')}'")
+            errors += 1
+        for message in registry_field_errors(entry):
+            print(f"ERROR: {message}")
             errors += 1
         url = entry.get("url", "")
         if not url:
@@ -549,6 +638,10 @@ def validate(strict=False):
 
     for name in sorted(UNCLOSED_ARRAYS):
         print(f"ERROR: array {name} is never closed")
+        errors += 1
+
+    for problem in readme_count_errors(config, README_PATH.read_text(encoding="utf-8")):
+        print(f"ERROR: {problem}")
         errors += 1
 
     # Summary

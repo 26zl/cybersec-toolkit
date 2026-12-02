@@ -21,10 +21,12 @@ import {
   protectionEnabled,
   resolveAuditForward,
 } from './audit-sink.mjs';
-import { kata, launchFailureHint } from './kata.mjs';
+import { clientMessage, kata, launchFailureHint } from './kata.mjs';
+import { answerInitialize } from './startup-error.mjs';
 
 let sandbox;
 let sink;
+let serverOwnsStdio = false;
 try {
   // Opened before the VM boots so a required-but-unusable audit log fails closed.
   sink = createAuditSink({
@@ -47,6 +49,7 @@ try {
     },
   });
 
+  serverOwnsStdio = true;
   const result = await sandbox.interactiveExec(
     // -P: keep the /workspace cwd off sys.path so a mounted sample (json.py,
     // asyncio/) cannot shadow a server module before the audit key is consumed.
@@ -66,6 +69,11 @@ try {
   console.error(`Kata sandbox failed: ${error.message}`);
   console.error(launchFailureHint(error));
   process.exitCode = 1;
+  // Until the server owns stdio, the client still waits for its initialize reply.
+  if (!serverOwnsStdio) {
+    await answerInitialize(process.stdin, process.stdout, clientMessage(error));
+    process.stdin.destroy();
+  }
 } finally {
   if (sandbox) await sandbox.close();
   sink?.close();

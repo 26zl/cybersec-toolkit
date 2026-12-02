@@ -88,24 +88,54 @@ filesystem and network access and are not constrained by CYBERSEC_MCP_ALLOW_EXTE
 # A decoy that sends an agent round in circles never fails, it only costs time and tokens.
 # The server cannot tell a trap from a retry that makes sense, so it reports what it sees.
 _REPEAT_LIMIT = 3
+_REPEAT_WINDOW = 8
 _REPEAT_TRACKED = 256
-_repeat_seen: OrderedDict[str, tuple[str, int]] = OrderedDict()
+_repeat_seen: OrderedDict[str, tuple] = OrderedDict()
+
+
+def _repeat_key(*parts: object) -> str:
+    return hashlib.sha256(json.dumps(list(parts), sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _remember_repeat(key: str, value: tuple) -> None:
+    _repeat_seen.pop(key, None)
+    _repeat_seen[key] = value
+    while len(_repeat_seen) > _REPEAT_TRACKED:
+        _repeat_seen.popitem(last=False)
 
 
 def _note_repeat(kind: str, call: object, result: dict) -> None:
-    """Add a notice to *result* when this exact call keeps returning this exact output."""
-    key = hashlib.sha256(json.dumps([kind, call], sort_keys=True, default=str).encode()).hexdigest()
+    """Add a notice to *result* when a call keeps returning the same output.
+
+    An exact call is counted in a row. A run_tool output is also counted across the tool's
+    recent calls, because a model that changes one flag per retry never repeats a call exactly.
+    """
     outcome = [result.get("exit_code"), result.get("stdout", ""), result.get("stderr", "")]
     digest = hashlib.sha256(json.dumps(outcome, default=str).encode()).hexdigest()
-    previous, count = _repeat_seen.pop(key, ("", 0))
+    key = _repeat_key(kind, call)
+    previous, count = _repeat_seen.get(key, ("", 0))
     count = count + 1 if previous == digest else 1
-    _repeat_seen[key] = (digest, count)
-    while len(_repeat_seen) > _REPEAT_TRACKED:
-        _repeat_seen.popitem(last=False)
+    _remember_repeat(key, (digest, count))
     if count >= _REPEAT_LIMIT:
         result["repeat_notice"] = (
             f"This exact call has returned the same output {count} times in a row. Running it again "
             "will not change the result: change the hypothesis, or stop and report what is blocking."
+        )
+        return
+    if kind != "run_tool" or not isinstance(call, list) or not call:
+        return
+    if not (result.get("stdout") or result.get("stderr")):
+        return
+    tool, host = call[0], call[2] if len(call) > 2 else None
+    tool_key = _repeat_key("run_tool output", tool, host)
+    recent = (*_repeat_seen.get(tool_key, ()), digest)[-_REPEAT_WINDOW:]
+    _remember_repeat(tool_key, recent)
+    same = recent.count(digest)
+    if same >= _REPEAT_LIMIT:
+        result["repeat_notice"] = (
+            f"{tool} has returned this exact output {same} times in its last {len(recent)} calls. If those "
+            "calls retry one request, other flags will not change the result: change the hypothesis, or stop "
+            "and report what is blocking."
         )
 
 
@@ -430,7 +460,7 @@ async def check_installed(tool_name: str, host: Optional[str] = None) -> dict:
             (time.monotonic() - t0) * 1000,
             summary=f"{tool_name}: {'installed' if installed else 'not installed'} on {host}",
         )
-        return {
+        remote_result = {
             "tool": tool_name,
             "in_registry": True,
             "module": tool["module"],
@@ -451,6 +481,9 @@ async def check_installed(tool_name: str, host: Optional[str] = None) -> dict:
                 ),
             },
         }
+        if not installed and tool.get("broken"):
+            remote_result["known_broken"] = tool["broken"]
+        return remote_result
 
     # May shell out to `docker images`, so it runs off the event loop.
     status = await asyncio.to_thread(_db.check_installed, requested_tool_name)
@@ -468,6 +501,8 @@ async def check_installed(tool_name: str, host: Optional[str] = None) -> dict:
         "detection": status.get("method"),
         "execution": _db.execution_status(requested_tool_name),
     }
+    if not result["installed"] and tool.get("broken"):
+        result["known_broken"] = tool["broken"]
     log_tool_result(
         "check_installed",
         call_id,
@@ -537,6 +572,9 @@ def get_tool_info(tool_name: str) -> dict:
         result["note"] = (
             "C2/phishing framework — installed only with INCLUDE_C2 (--include-c2, or the redteam/full profile)."
         )
+    if tool.get("broken"):
+        # The installer skips it unless CYBERSEC_TRY_BROKEN=1 is set.
+        result["known_broken"] = tool["broken"]
     log_tool_result("get_tool_info", call_id, True, (time.monotonic() - t0) * 1000, summary=tool_name)
     return result
 
@@ -1112,7 +1150,7 @@ async def run_script(
     Requires CYBERSEC_MCP_ALLOW_SCRIPTS=1. This is an explicit full-code
     execution opt-in: scripts run outside the MCP policy layer and are not
     constrained by CYBERSEC_MCP_ALLOW_EXTERNAL. Their only OS isolation is the
-    launch mode: the Kata VM by default, none in --local mode.
+    launch mode: the sandbox VM by default, none in --local mode.
 
     Use cases:
         - Pwntools exploits: buffer overflows, ROP chains, format strings
@@ -1163,7 +1201,7 @@ async def run_script(
         "sandbox_network_scope": os.environ.get("CYBERSEC_SANDBOX_SCOPE", "").strip(),
         "warning": (
             "run_script executes with the MCP server user's filesystem and network permissions "
-            "(inside the Kata VM when sandboxed, on the host otherwise). "
+            "(inside the sandbox VM when sandboxed, on the host otherwise). "
             "Review code and scope before enabling CYBERSEC_MCP_ALLOW_SCRIPTS."
         ),
     }

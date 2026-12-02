@@ -1196,6 +1196,28 @@ ensure_pipx() {
     return 1
 }
 
+# Python release a tool is installed with when the system Python is newer: later releases
+# cannot build its dependencies. pipx and the git setup fall back to a python3.X on PATH,
+# then to a verified download (pipx --fetch-missing-python, uv for git clones).
+declare -gA TOOL_PYTHON_VERSIONS=(
+    [ropper]=3.13  # filebytes, its dependency, builds with ast.Str, which Python 3.14 removed
+    [FuzzyAI]=3.11  # it pins torch 2.2.2, which has no wheels for Python 3.13 or newer
+)
+
+# _python_at_most <interpreter> <major.minor> — true when the interpreter is that release or older.
+_python_at_most() {
+    "$1" -c 'import sys; want = tuple(map(int, sys.argv[1].split("."))); sys.exit(sys.version_info[:2] > want)' "$2" 2>/dev/null
+}
+
+# _pinned_python <tool> — prints the python3.X path, or the bare release to fetch, that <tool>
+# needs; fails when the tool has no pin or the default interpreter is already old enough.
+_pinned_python() {
+    local want="${TOOL_PYTHON_VERSIONS[$1]:-}"
+    [[ -n "$want" ]] || return 1
+    _python_at_most "${PIPX_DEFAULT_PYTHON:-python3}" "$want" && return 1
+    type -P "python$want" || printf '%s\n' "$want"
+}
+
 pipx_install() {
     local pkg="$1"
     ensure_pipx || return 1
@@ -1205,6 +1227,17 @@ pipx_install() {
     fi
     if pipx list --short 2>/dev/null | grep -qi "^${pkg} "; then
         return 0
+    fi
+    local _pinned
+    if _pinned=$(_pinned_python "$pkg"); then
+        local -a _fetch=()
+        [[ "$_pinned" == */* ]] || _fetch=(--fetch-missing-python)
+        if pipx install --python "$_pinned" ${_fetch[@]+"${_fetch[@]}"} "$pkg" >> "$LOG_FILE" 2>&1 \
+            || pipx install --python "$_pinned" ${_fetch[@]+"${_fetch[@]}"} "$pkg" --force >> "$LOG_FILE" 2>&1; then
+            return 0
+        fi
+        log_warn "$pkg needs Python ${TOOL_PYTHON_VERSIONS[$pkg]}: install python${TOOL_PYTHON_VERSIONS[$pkg]}, or pipx 1.5+ to fetch it"
+        return 1
     fi
     local -a _py_flag=()
     if [[ -n "${PIPX_DEFAULT_PYTHON:-}" ]] && [[ "$PIPX_DEFAULT_PYTHON" != "python3" ]]; then

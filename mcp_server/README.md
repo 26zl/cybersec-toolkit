@@ -19,7 +19,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that 
 | `list_profiles` | List all 15 installation profiles with tool counts and details |
 | `run_tool` | Execute an installed tool safely (argument sanitization + network policy). Supports remote execution via `host` parameter |
 | `run_pipeline` | Pipe tools together safely without shell (e.g. `strings binary \| grep flag`). Max 10 steps; reports every step's exit status |
-| `run_script` | Explicit Python/Bash execution opt-in outside the policy layer (isolated only by the Kata VM in sandbox mode). Optional `venv` parameter for per-script interpreter selection |
+| `run_script` | Explicit Python/Bash execution opt-in outside the policy layer (isolated only by the sandbox VM in sandbox mode). Optional `venv` parameter for per-script interpreter selection |
 | `manage_remote_hosts` | Add, remove, list, and test SSH remote hosts for remote tool execution |
 
 ### Result shapes
@@ -35,18 +35,20 @@ In `check_installed`, `method` is the registry install method (`apt`, `pipx`, â€
 
 ### Prerequisites
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/):
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), the release the repository's
+`Dockerfile` pins:
 
 ```bash
-# Linux/macOS: download a pinned installer, review it, then run it
-curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.10/install.sh -o uv-install.sh
+# Linux/macOS, from the repository root: download the installer, review it, then run it
+uv_version=$(sed -n 's#^FROM ghcr\.io/astral-sh/uv:\([0-9.]*\)@.*#\1#p' Dockerfile)
+curl --proto '=https' --tlsv1.2 -LsSf "https://astral.sh/uv/$uv_version/install.sh" -o uv-install.sh
 # review uv-install.sh, then:
 sh uv-install.sh
 
 # Any platform
 pipx install uv
 
-# Windows: download https://astral.sh/uv/0.13.10/install.ps1, review it, then run it
+# Windows: download https://astral.sh/uv/<version>/install.ps1 for that release, review it, then run it
 ```
 
 Clone the main repository first. The server reads `tools_config.json` from the repository checkout, so run it from the repo root or from `mcp_server/`.
@@ -59,7 +61,7 @@ available through `--extra ctf-extra` or a named venv.
 ### Claude Code
 
 The repository already includes a project `.mcp.json` for Claude Code. It starts
-the server through the launcher, inside a Kata Containers VM
+the server through the launcher, inside a disposable VM sandbox
 ([`../docs/SANDBOX.md`](../docs/SANDBOX.md)):
 
 ```json
@@ -81,8 +83,8 @@ the server through the launcher, inside a Kata Containers VM
 ```
 
 Then restart Claude Code. The tools will appear in the `/mcp` command. On a host
-without Kata, append `--local` to the launcher command to run the server as the
-host user instead.
+that cannot run the sandbox VM, append `--local` to the launcher command to run
+the server as the host user instead.
 
 ### Claude Desktop
 
@@ -104,9 +106,10 @@ Add to your `claude_desktop_config.json`:
 ```
 
 Replace `/path/to/cybersec-toolkit` with the actual path. This runs the server
-directly on the host, without the Kata VM: Claude Desktop runs on macOS and
-Windows, where Kata is unavailable. On a Linux host with Kata, use `bash` with
-`/path/to/cybersec-toolkit/scripts/mcp-launch.sh` as the argument instead.
+directly on the host, without the sandbox VM: Claude Desktop runs on macOS and
+Windows, where the sandbox is unavailable. On a Linux host with the sandbox set
+up, use `bash` with `/path/to/cybersec-toolkit/scripts/mcp-launch.sh` as the
+argument instead.
 
 ### Codex and other MCP clients
 
@@ -331,7 +334,7 @@ permissions, and some can launch child processes or load plugins. Disabling
 `run_script` only disables that endpoint.
 
 That OS boundary is provided one layer down instead: `scripts/mcp-launch.sh`
-starts this server inside a Kata Containers VM by default, so the process user
+starts this server inside a disposable VM by default, so the process user
 whose permissions the policy cannot contain is a guest user in a disposable VM
 rather than the operator. With `--local` there is no such boundary â€” run the
 server as a least-privileged user. See [`../docs/SANDBOX.md`](../docs/SANDBOX.md).

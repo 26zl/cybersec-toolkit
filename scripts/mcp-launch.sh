@@ -39,11 +39,22 @@ usage_error() {
     exit 2
 }
 
+# Print the reason on stderr and, when node is available, also answer the client's
+# initialize request with it, so the client shows the reason rather than a closed
+# connection. Further arguments are printed on stderr only.
+fail_closed() {
+    local reason="$1"
+    shift
+    printf '%s\n' "$reason" "$@" >&2
+    if command -v node >/dev/null 2>&1; then
+        node "$REPO_ROOT/sandbox/startup-error.mjs" "$reason" 2>/dev/null
+    fi
+    exit 1
+}
+
 launch_local() {
-    command -v uv >/dev/null 2>&1 || {
-        echo "MCP local mode requires uv; install it from https://docs.astral.sh/uv/ (see mcp_server/README.md)." >&2
-        exit 1
-    }
+    command -v uv >/dev/null 2>&1 ||
+        fail_closed "MCP local mode requires uv; install it from https://docs.astral.sh/uv/ (see mcp_server/README.md)."
     echo "MCP local mode: tools execute with this host user's permissions." >&2
     # Recorded in the audit log's server_start record so the trail shows no VM boundary.
     export CYBERSEC_SANDBOX_MODE=local
@@ -55,10 +66,9 @@ launch_kata() {
     local node_major
     # Kata needs KVM, so a non-Linux host can never satisfy the default mode.
     if [[ "$(uname -s)" != "Linux" ]]; then
-        echo "Kata sandbox requires a Linux host with KVM (found: $(uname -s))." >&2
-        echo "Run 'bash scripts/mcp-launch.sh --local' to execute on this host, or set" >&2
-        echo "CYBERSEC_SANDBOX_MODE=local in the client's MCP config. See docs/SANDBOX.md." >&2
-        exit 1
+        fail_closed "Kata sandbox requires a Linux host with KVM (found: $(uname -s)). See docs/SANDBOX.md." \
+            "Run 'bash scripts/mcp-launch.sh --local' to execute on this host, or set" \
+            "CYBERSEC_SANDBOX_MODE=local in the client's MCP config."
     fi
     command -v node >/dev/null 2>&1 || {
         echo "Kata sandbox requires Node.js 22+; see docs/SANDBOX.md." >&2
@@ -66,13 +76,10 @@ launch_kata() {
     }
     node_major="$(node --version 2>/dev/null | sed 's/^v//; s/\..*$//')"
     if [[ ! "$node_major" =~ ^[0-9]+$ ]] || (( node_major < 22 )); then
-        echo "Kata sandbox requires Node.js 22+, found $(node --version 2>/dev/null)." >&2
-        exit 1
+        fail_closed "Kata sandbox requires Node.js 22+, found $(node --version 2>/dev/null)."
     fi
-    [[ -f "$REPO_ROOT/sandbox/node_modules/@ai-hero/sandcastle/package.json" ]] || {
-        echo "Install sandbox dependencies: npm --prefix \"$REPO_ROOT/sandbox\" ci --ignore-scripts" >&2
-        exit 1
-    }
+    [[ -f "$REPO_ROOT/sandbox/node_modules/@ai-hero/sandcastle/package.json" ]] ||
+        fail_closed "Install sandbox dependencies: npm --prefix \"$REPO_ROOT/sandbox\" ci --ignore-scripts, then reconnect the MCP server."
     exec node "$REPO_ROOT/sandbox/mcp.mjs"
 }
 

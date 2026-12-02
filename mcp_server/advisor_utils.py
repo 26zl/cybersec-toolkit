@@ -111,6 +111,8 @@ def build_tool_status_list(tools: list[tuple[str, str]], tools_db: ToolsDatabase
             entry["execution"] = execution_summary(registry_tool)
             status = tools_db.execution_status(registry_name or tool_name)
             entry["execution"].update({key: status[key] for key in ("binary", "ready")})
+            if not installed and registry_tool.get("broken"):
+                entry["known_broken"] = registry_tool["broken"]
         entries.append(entry)
     installed_count = sum(1 for entry in entries if entry["installed"])
     return entries, installed_count
@@ -162,15 +164,16 @@ def missing_tool_notice(entries: list[dict], modules: list[str], tools_db: Tools
     missing = [entry for entry in entries if not entry["installed"]]
     if not missing:
         return None
-    module_flags = " ".join(f"--module {mod}" for mod in modules)
-    notice: dict = {
-        "missing": [entry["name"] for entry in missing],
-        "install_modules": f"./install.sh {module_flags}",
-    }
+    # The installer skips a tool the registry marks as broken, so offering to install it would mislead.
+    installable = [entry for entry in missing if "known_broken" not in entry]
+    notice: dict = {"missing": [entry["name"] for entry in missing]}
+    if installable:
+        module_flags = " ".join(f"--module {mod}" for mod in modules)
+        notice["install_modules"] = f"./install.sh {module_flags}"
     # --tool matches the installer arrays exactly, so the registry spelling is
     # the one that works ("RsaCtfTool", not the lowercase display name). Offer it
     # only for a tool it can actually install; the module command always works.
-    for entry in missing:
+    for entry in installable:
         name = entry.get("registry_name", entry["name"])
         if tools_db.tools_by_name.get(name, {}).get("method") in SINGLE_TOOL_METHODS:
             notice["install_single_tool"] = f"./install.sh --tool {name}"
@@ -181,6 +184,13 @@ def missing_tool_notice(entries: list[dict], modules: list[str], tools_db: Tools
         "then ask before installing. Do not silently work around a missing recommended tool, "
         "and do not reimplement it as a script."
     )
+    broken = {entry["name"]: entry["known_broken"] for entry in missing if "known_broken" in entry}
+    if broken:
+        notice["known_broken"] = broken
+        notice["agent_action"] += (
+            " The tools under known_broken do not install on current toolchains: give the user that "
+            "reason instead of offering to install them."
+        )
     return notice
 
 

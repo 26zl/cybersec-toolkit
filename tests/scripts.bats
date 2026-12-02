@@ -1265,6 +1265,19 @@ _registry_clone() {
     refute_output --partial "dissect.target"
 }
 
+@test "verify reports a tool the registry marks as broken apart from missing tools" {
+    _lifecycle_fixture
+    printf '[{"name": "ropium", "method": "git", "module": "pwn", "url": "https://example.invalid", "broken": "fixture reason"}]\n' \
+        > "$LC_REPO/tools_config.json"
+
+    _run_verify_linux --module pwn < /dev/null
+
+    assert_failure
+    assert_output --partial "ropium — not installed: known broken upstream (fixture reason)"
+    assert_output --partial "Known broken upstream, not installed: 1"
+    refute_output --partial "ropium — NOT found"
+}
+
 @test "verify reads the version record named by VERSION_FILE" {
     _lifecycle_fixture
     printf 'gf|go|latest|2026-01-01 00:00:00\n' > "$TEST_TMPDIR/relocated.versions"
@@ -1438,6 +1451,28 @@ EOF
     assert_output --partial "Linux host with KVM"
     assert_output --partial "--local"
     refute_output --partial "UV_RAN:"
+}
+
+@test "mcp-launch.sh answers the client's initialize request with the reason it cannot start" {
+    command -v node >/dev/null || skip "node not available"
+    (( $(node -p 'process.versions.node.split(".")[0]') >= 22 )) || skip "needs Node.js 22+"
+    local tree="$TEST_TMPDIR/launch-tree"
+    mkdir -p "$tree/scripts" "$tree/sandbox" "$TEST_TMPDIR/launch-bin"
+    cp "$PROJECT_ROOT/scripts/mcp-launch.sh" "$tree/scripts/"
+    cp "$PROJECT_ROOT/sandbox/startup-error.mjs" "$tree/sandbox/"
+    for _c in bash sed grep cat dirname node; do
+        _p="$(command -v "$_c")" && ln -sf "$_p" "$TEST_TMPDIR/launch-bin/$_c"
+    done
+    printf '#!/usr/bin/env bash\necho Linux\n' > "$TEST_TMPDIR/launch-bin/uname"
+    chmod +x "$TEST_TMPDIR/launch-bin/uname"
+
+    # No sandbox/node_modules in the copied tree, so the dependency check fails. The request
+    # goes in as a here-string: `bash -c` under env -i with a socket on stdin reads ~/.bashrc.
+    run env -i CYBERSEC_SANDBOX_MODE=kata PATH="$TEST_TMPDIR/launch-bin" \
+        bash "$tree/scripts/mcp-launch.sh" <<< '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+    assert_failure 1
+    assert_output --partial '"id":1,"error":{"code":-32603'
+    assert_output --partial "npm --prefix"
 }
 
 @test "remove refuses to run non-interactively without --yes" {
@@ -1949,6 +1984,20 @@ _revendor() {
     assert_output --partial "upstream_commit: $TARGET"
 }
 
+@test "revendor blocks a frontmatter key that both sides introduce with different values" {
+    bats_require_minimum_version 1.5.0
+    _skill_fixture
+    _replace_line "$SKILLS/demo/SKILL.md" "name: demo" "name: demo"$'\n'"license: local terms"
+    _replace_line "$UPSTREAM/skills/demo/SKILL.md" "name: demo" "name: demo"$'\n'"license: MIT"
+    _skill_commit second
+
+    run -3 _revendor
+    assert_output --partial "BLOCKED: demo"
+    assert_output --partial "PIN: hold"
+    run cat "$SKILLS/demo/SKILL.md"
+    assert_output --partial "license: local terms"
+}
+
 @test "revendor writes nothing when a skill conflicts, then finishes after a hand merge" {
     bats_require_minimum_version 1.5.0
     _skill_fixture
@@ -2373,6 +2422,25 @@ _tree_state() {
     after=$(bash "$tree/scripts/sandbox-source-hash.sh")
 
     [[ -n "$before" && "$before" != "$after" ]]
+}
+
+@test "sandbox-source-hash ignores an edit to the server README" {
+    command -v sha256sum >/dev/null || skip "sha256sum not available"
+    local tree="$TEST_TMPDIR/hash-readme"
+    mkdir -p "$tree/scripts" "$tree/mcp_server" "$tree/lib" "$tree/modules" "$tree/profiles" "$tree/sandbox"
+    cp "$PROJECT_ROOT/scripts/sandbox-source-hash.sh" "$tree/scripts/"
+    printf 'x\n' > "$tree/mcp_server/server.py"
+    : > "$tree/mcp_server/pyproject.toml"; : > "$tree/mcp_server/uv.lock"; : > "$tree/mcp_server/README.md"
+    : > "$tree/tools_config.json"; : > "$tree/install.sh"
+    : > "$tree/sandbox/Dockerfile"; : > "$tree/sandbox/guest-mcp.json"
+    : > "$tree/lib/common.sh"; : > "$tree/modules/m.sh"; : > "$tree/profiles/p.conf"
+
+    local before after
+    before=$(bash "$tree/scripts/sandbox-source-hash.sh")
+    printf 'docs\n' >> "$tree/mcp_server/README.md"
+    after=$(bash "$tree/scripts/sandbox-source-hash.sh")
+
+    [[ -n "$before" && "$before" == "$after" ]]
 }
 
 # sync-skills.sh, sync-wsl.sh, pip-audit-lock.sh and test-distros.sh run from a copy of the

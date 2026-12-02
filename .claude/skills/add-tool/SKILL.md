@@ -66,7 +66,15 @@ Append an entry:
 }
 ```
 
+Only when the tool no longer installs on current toolchains, add
+`"broken": "<one-line reason>"` (apt, pipx, cargo, gem, npm and git entries):
+the installer then skips it unless `CYBERSEC_TRY_BROKEN=1`. A tool that only
+needs an older Python goes in `TOOL_PYTHON_VERSIONS` in `lib/common.sh` instead.
+
 ## 4. Run validators (REQUIRED — must show 0 errors)
+
+First raise the tool count for the module and for the install method in the two
+count tables in `README.md`; the validator compares both with the registry.
 
 ```bash
 python3 scripts/validate_tools_config.py --strict

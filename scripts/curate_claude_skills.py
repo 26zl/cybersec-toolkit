@@ -639,7 +639,9 @@ def score_skill(name: str, description: str, source: str) -> tuple[int, list[str
     return max(1, min(100, score)), reasons
 
 
-def tier_for(priority: int, source: str) -> str:
+def tier_for(priority: int, source: str, user_invoked: bool = False) -> str:
+    if user_invoked:
+        return "T4-user-invoked"
     if source == "project":
         return "T0-router-and-project"
     if source == "coverage-anchor":
@@ -675,6 +677,10 @@ def load_skills() -> list[Skill]:
             )
         domain = domain_for(name, description)
         priority, reasons = score_skill(name, description, source)
+        # disable-model-invocation hides a skill from the model, so routing must not point at it.
+        user_invoked = fields.get("disable-model-invocation", "").lower() == "true"
+        if user_invoked:
+            reasons.append("user-invoked-only")
         skills.append(
             Skill(
                 name=name,
@@ -682,7 +688,7 @@ def load_skills() -> list[Skill]:
                 source=source,
                 domain=domain,
                 priority=priority,
-                tier=tier_for(priority, source),
+                tier=tier_for(priority, source, user_invoked),
                 sensitivity=sensitivity_for(name, description),
                 reasons=reasons,
             )
@@ -766,6 +772,8 @@ def render_md(skills: list[Skill]) -> str:
         "1. Start broad work with T0/T1 skills, then add a specialist only when the target platform or tool is clear.",
         "1. Prefer coverage anchors for GRC, AI/LLM, IoT/embedded, mainframe, telecom/5G, SAP/ERP, and supply-chain work.",
         "1. Treat T3 skills as exact-match playbooks. They are useful, but noisy for open-ended prompts.",
+        "1. T4 skills are too large to load whole and run only when the user invokes them by name. "
+        "Do not read their SKILL.md; name them to the user instead.",
         "1. For offensive or simulation skills, confirm authorization and environment before acting.",
         "",
         "## Tier Counts",

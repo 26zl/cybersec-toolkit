@@ -68,6 +68,7 @@ export const sandboxModeLabel = (runtime, allowUnsafe) =>
   isKataRuntime(runtime) && !allowUnsafe ? 'kata' : `unsafe:${runtime}`;
 
 export const SANDBOX_UNAVAILABLE = 'SANDBOX_UNAVAILABLE';
+export const SANDBOX_STALE = 'SANDBOX_STALE';
 
 // An environmental failure (no runtime, no docker, no image) as opposed to a refusal by policy.
 const unavailable = (message) => Object.assign(new Error(message), { code: SANDBOX_UNAVAILABLE });
@@ -77,6 +78,24 @@ export const launchFailureHint = (error) =>
   error?.code === SANDBOX_UNAVAILABLE
     ? 'Run `bash scripts/mcp-launch.sh --local` to execute on the host instead (no VM boundary).'
     : 'Fix the configuration; a refused sandbox, scope or workspace is the boundary, not a fault to bypass.';
+
+// Switches that weaken the sandbox are named to the operator on stderr, never to the client and its model.
+const WEAKENING_SWITCH = /CYBERSEC_SANDBOX_ALLOW_[A-Z_]+/;
+
+/** A launch failure as the MCP client shows it: the fix, without the switches that bypass a refusal. */
+export const clientMessage = (error) => {
+  if (error?.code === SANDBOX_STALE) {
+    return (
+      `The sandbox image '${error.image}' was built from older server sources than this checkout. ` +
+      `Rebuild it with \`${BUILD_HINT}\`, then reconnect the MCP server.`
+    );
+  }
+  const message = String(error?.message ?? '').trim();
+  if (!message || WEAKENING_SWITCH.test(message)) {
+    return 'The sandbox refused to start. The reason is in the MCP server log (the launcher\'s stderr).';
+  }
+  return `The sandbox did not start: ${message}`;
+};
 
 const assertKataRuntime = (name, allowUnsafe) => {
   // A non-Kata runtime is a namespace container sharing the host kernel — the
@@ -376,10 +395,11 @@ const currentSourceHash = () => {
 export const assertImageCurrent = (labels, current, image, allowStale = false) => {
   if (!current || labels?.[SOURCE_HASH_LABEL] === current) return;
   if (!allowStale) {
-    throw new Error(
+    const error = new Error(
       `Sandbox image '${image}' was not built from this checkout's server sources, so it would run older ` +
         `server and policy code. Rebuild with: ${BUILD_HINT} (CYBERSEC_SANDBOX_ALLOW_STALE_IMAGE=1 runs it anyway).`,
     );
+    throw Object.assign(error, { code: SANDBOX_STALE, image });
   }
   process.stderr.write(
     `WARNING: sandbox image '${image}' was not built from this checkout's server sources; rebuild with: ${BUILD_HINT}\n`,

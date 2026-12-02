@@ -17,7 +17,7 @@ flowchart TB
     writeups[("writeups/<br/>findings.json")]:::data
     configs["Client configurations"]:::core
     launcher["scripts/mcp-launch.sh<br/>root-aware launcher"]:::core
-    sandbox["sandbox/mcp.mjs · stdio bridge<br/>boots a disposable Kata VM<br/>Sandcastle provider: sandbox/kata.mjs"]:::core
+    sandbox["sandbox/mcp.mjs · stdio bridge<br/>boots a disposable VM<br/>own kernel · no host files by default"]:::core
 
     clients -. "Agent Skills" .-> source
     clients -->|"after target work"| writeups
@@ -26,7 +26,7 @@ flowchart TB
     sandbox --> MCP
     launcher -->|"--local"| MCP
 
-    subgraph MCP["FastMCP server · Kata VM by default (opt-in scope-file firewall) · host with --local (opt-in bubblewrap)"]
+    subgraph MCP["FastMCP server · sandbox VM by default (opt-in scope-file firewall) · host with --local (opt-in bubblewrap)"]
         direction TB
         gateway["MCP transport and tool API"]:::core
         advisors["Discovery and advisors"]:::core

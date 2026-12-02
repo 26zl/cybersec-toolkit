@@ -13,8 +13,10 @@ import {
   assertWorkspaceUsable,
   buildExecEnv,
   buildRunArgs,
+  clientMessage,
   isKataRuntime,
   launchFailureHint,
+  SANDBOX_STALE,
   SANDBOX_UNAVAILABLE,
   registerShutdown,
   resolveOptions,
@@ -200,6 +202,33 @@ test('assertImageCurrent refuses an image built from other server sources', () =
   assert.doesNotThrow(() => assertImageCurrent(label, '', 'img'));
   assert.equal(resolveOptions({}, { CYBERSEC_SANDBOX_ALLOW_STALE_IMAGE: '1' }).allowStaleImage, true);
   assert.equal(resolveOptions({}, {}).allowStaleImage, false);
+});
+
+test('a stale image is refused with its own code, and the client is told to rebuild', () => {
+  let refusal;
+  try {
+    assertImageCurrent({ 'cybersec.sandbox.source_hash': 'aaaa' }, 'bbbb', 'toolkit:old');
+  } catch (error) {
+    refusal = error;
+  }
+  assert.equal(refusal?.code, SANDBOX_STALE);
+  const shown = clientMessage(refusal);
+  assert.match(shown, /toolkit:old/);
+  assert.match(shown, /make sandbox-image/);
+  // The operator's stderr names the override; what the client and its model read does not.
+  assert.match(refusal.message, /CYBERSEC_SANDBOX_ALLOW_STALE_IMAGE/);
+  assert.doesNotMatch(shown, /CYBERSEC_SANDBOX_ALLOW/);
+});
+
+test('clientMessage passes a plain reason through and withholds switches that weaken the sandbox', () => {
+  const missing = Object.assign(new Error("Sandbox image 'x' not found. Build it with: make sandbox-image"), {
+    code: SANDBOX_UNAVAILABLE,
+  });
+  assert.match(clientMessage(missing), /^The sandbox did not start: Sandbox image 'x' not found/);
+  const unsafe = new Error("Runtime 'runc' is not a Kata runtime. Set CYBERSEC_SANDBOX_ALLOW_UNSAFE_RUNTIME=1 to accept that.");
+  assert.doesNotMatch(clientMessage(unsafe), /CYBERSEC_SANDBOX_ALLOW|runc/);
+  assert.match(clientMessage(unsafe), /MCP server log/);
+  assert.match(clientMessage(undefined), /MCP server log/);
 });
 
 test('resolveOptions rejects a malformed capability', () => {
