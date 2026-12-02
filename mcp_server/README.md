@@ -39,14 +39,14 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
 # Linux/macOS: download a pinned installer, review it, then run it
-curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.8/install.sh -o uv-install.sh
+curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.10/install.sh -o uv-install.sh
 # review uv-install.sh, then:
 sh uv-install.sh
 
 # Any platform
 pipx install uv
 
-# Windows: download https://astral.sh/uv/0.13.8/install.ps1, review it, then run it
+# Windows: download https://astral.sh/uv/0.13.10/install.ps1, review it, then run it
 ```
 
 Clone the main repository first. The server reads `tools_config.json` from the repository checkout, so run it from the repo root or from `mcp_server/`.

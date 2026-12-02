@@ -27,7 +27,7 @@ Dev dependencies:
 sudo apt install shellcheck
 
 # MCP server (requires uv; the version matches the Dockerfile pin)
-curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.8/install.sh -o uv-install.sh
+curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.10/install.sh -o uv-install.sh
 # review uv-install.sh, then:
 sh uv-install.sh
 # or: pipx install uv
