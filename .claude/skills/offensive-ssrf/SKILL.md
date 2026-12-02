@@ -4,8 +4,9 @@ description: "Server-Side Request Forgery testing checklist: SSRF discovery, bli
 category: web
 source: SnailSploit/Claude-Red
 license: MIT
-upstream_commit: fd81441b613c7d4fab39256720a31c96859d138b
+upstream_commit: 6196ba7464662de34e8744d359f175d1a7bca530
 ---
+
 # SKILL: Server-Side Request Forgery (SSRF)
 
 ## Metadata
