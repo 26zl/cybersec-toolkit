@@ -269,6 +269,51 @@ class SkillValidatorTests(unittest.TestCase):
             self.assertEqual(len(errors), 1)
             self.assertIn("symbolic link", errors[0])
 
+    def test_offensive_skill_without_the_authorization_sentence_is_an_error(self):
+        notice = validate_claude_skills.AUTHORIZATION_NOTICE
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            skills = []
+            for name, description in (
+                ("offensive-kept", f"Attack methodology. {notice}"),
+                ("offensive-dropped", "Attack methodology."),
+                ("detecting-demo", "Detection methodology."),
+            ):
+                skill = root / name
+                skill.mkdir()
+                (skill / "SKILL.md").write_text(f'---\nname: {name}\ndescription: "{description}"\n---\n')
+                skills.append(skill)
+            errors: list[str] = []
+            with mock.patch.object(validate_claude_skills, "ROOT", root):
+                validate_claude_skills._validate_authorization_notice(skills, errors)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("offensive-dropped/SKILL.md", errors[0])
+
+    def test_oversized_skill_must_be_user_invoked(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch).resolve()
+            skills = []
+            for name, extra in (("big-hidden", "disable-model-invocation: true\n"), ("big-listed", ""), ("small", "")):
+                skill = root / name
+                skill.mkdir()
+                body = "x" * (64 if name == "small" else 4096)
+                (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n{extra}---\n{body}\n")
+                skills.append(skill)
+            errors: list[str] = []
+            with (
+                mock.patch.object(validate_claude_skills, "ROOT", root),
+                mock.patch.object(validate_claude_skills, "MAX_SKILL_BODY_BYTES", 1024),
+            ):
+                validate_claude_skills._validate_large_bodies(skills, errors)
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn("big-listed/SKILL.md", errors[0])
+
+    def test_user_invoked_skill_gets_its_own_tier(self):
+        import curate_claude_skills
+
+        self.assertEqual(curate_claude_skills.tier_for(93, "claude-red", user_invoked=True), "T4-user-invoked")
+        self.assertEqual(curate_claude_skills.tier_for(93, "claude-red"), "T1-core")
+
     def test_invalid_utf8_file_cannot_hide_tag_characters(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch).resolve()
@@ -661,6 +706,29 @@ class AgentDocsTests(unittest.TestCase):
             self.assertEqual(validate_agent_docs.selftest(), 0)
 
 
+class SingleToolAliasSyncTests(unittest.TestCase):
+    def _check(self, installer_text):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "install.sh").write_text(installer_text)
+            with mock.patch.object(validate_mcp_sync, "ROOT", root), mock.patch.object(validate_mcp_sync, "errors", []):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    validate_mcp_sync.check_single_tool_binary_aliases()
+                return list(validate_mcp_sync.errors)
+
+    def test_install_sh_resolves_every_renamed_binary_release(self):
+        text = (SCRIPTS.parent / "install.sh").read_text()
+        self.assertEqual(self._check(text), [])
+        dropped = text.replace('                osqueryi) _registry_name="osquery" ;;\n', "")
+        self.assertNotEqual(text, dropped)
+        self.assertEqual(
+            self._check(dropped), ["SINGLE_TOOL: install.sh --tool osquery cannot find its release binary 'osqueryi'"]
+        )
+        osquery_line = '                osqueryi) _registry_name="osquery" ;;\n'
+        extra = text.replace(osquery_line, osquery_line + '                synthetic) _registry_name="other" ;;\n')
+        self.assertTrue(any("'synthetic'" in error for error in self._check(extra)))
+
+
 class GitExecutionSyncTests(unittest.TestCase):
     def _check(self, *, extra_tool=False, installer_text=None):
         with tempfile.TemporaryDirectory() as scratch:
@@ -688,6 +756,63 @@ class GitExecutionSyncTests(unittest.TestCase):
         modified = text.replace('[bettercap]="bettercap"', '[synthetic-cli]="bettercap"')
         self.assertNotEqual(text, modified)
         self.assertTrue(any("different tool keys" in error for error in self._check(installer_text=modified)))
+
+
+class ReadmeCountTests(unittest.TestCase):
+    README = (
+        "| Module | Tools | Description |\n"
+        "| ------ | ----- | ----------- |\n"
+        "| `web` | 2 | Web |\n"
+        "| `pwn` | 1 | Pwn |\n"
+        "\n"
+        "| Method | Count | Examples |\n"
+        "| ------ | ----- | ------- |\n"
+        "| Git clone | 2 | repos |\n"
+        "| pipx | 1 | sqlmap |\n"
+        "\n"
+        "| Method | Binary location (Linux) |\n"
+        "| ------ | ----------------------- |\n"
+        "| pipx | `/usr/local/bin/` |\n"
+    )
+    CONFIG = [
+        {"name": "a", "module": "web", "method": "git"},
+        {"name": "b", "module": "web", "method": "git"},
+        {"name": "c", "module": "pwn", "method": "pipx"},
+    ]
+
+    def problems(self, config, text=README):
+        return validate_tools_config.readme_count_errors(config, text)
+
+    def test_matching_tables_pass(self):
+        self.assertEqual(self.problems(self.CONFIG), [])
+
+    def test_stale_count_names_both_numbers(self):
+        config = [*self.CONFIG[:2], {"name": "c", "module": "web", "method": "pipx"}]
+        problems = self.problems(config)
+        self.assertIn("README.md lists 2 tools for module 'web'; tools_config.json has 3", problems)
+        self.assertIn("README.md module row '`pwn`' matches no module in tools_config.json", problems)
+
+    def test_missing_and_unknown_rows_are_reported(self):
+        config = [*self.CONFIG, {"name": "d", "module": "llm", "method": "npm"}]
+        text = self.README.replace("| pipx | 1 | sqlmap |\n", "| pipx | 1 | sqlmap |\n| Pip | 0 | x |\n")
+        problems = self.problems(config, text)
+        self.assertIn("README.md module table has no row for 'llm' (1 in tools_config.json)", problems)
+        self.assertIn("README.md method table has no row for 'npm' (1 in tools_config.json)", problems)
+        self.assertIn("README.md method row 'Pip' matches no method in tools_config.json", problems)
+
+    def test_missing_tables_are_reported(self):
+        self.assertEqual(len(self.problems(self.CONFIG, "No tables here.\n")), 2)
+
+
+class RegistryFieldTests(unittest.TestCase):
+    def test_registry_broken_mark_is_checked(self):
+        errors = validate_tools_config.registry_field_errors
+        ok = {"name": "a", "method": "git", "module": "pwn", "url": "https://x", "broken": "does not build"}
+        self.assertEqual(errors(ok), [])
+        self.assertIn("Unknown field 'borken'", errors({**ok, "borken": "x"})[0])
+        self.assertIn("one-line reason", errors({**ok, "broken": "two\nlines"})[0])
+        self.assertIn("one-line reason", errors({**ok, "broken": " "})[0])
+        self.assertIn("not honored for method 'go'", errors({**ok, "method": "go"})[0])
 
 
 class BashArrayTests(unittest.TestCase):

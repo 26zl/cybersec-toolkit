@@ -540,6 +540,21 @@ def check_bin_name_maps() -> None:
     print(f"BIN_NAMES: {checked} keys checked against {len(names)} registry tools")
 
 
+def check_single_tool_binary_aliases() -> None:
+    """install.sh --tool must find every binary release by the registry name the MCP server offers."""
+    from mcp_server.tools_db import BINARY_BIN_NAMES
+
+    text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    aliases = dict(re.findall(r'^\s*([\w.+-]+)\) _registry_name="([\w.+-]+)" ;;$', text, re.MULTILINE))
+    expected = {binary: registry for registry, binary in BINARY_BIN_NAMES.items()}
+    for binary, registry in sorted(expected.items()):
+        if aliases.get(binary) != registry:
+            errors.append(f"SINGLE_TOOL: install.sh --tool {registry} cannot find its release binary '{binary}'")
+    for binary in sorted(aliases.keys() - expected.keys()):
+        errors.append(f"SINGLE_TOOL: install.sh maps '{binary}' to '{aliases[binary]}', which BINARY_BIN_NAMES lacks")
+    print(f"SINGLE_TOOL: {len(aliases)} binary release aliases in install.sh checked against BINARY_BIN_NAMES")
+
+
 def check_git_execution_metadata() -> None:
     """Every Git row needs a disposition consistent with its installer's launcher."""
     import json
@@ -702,6 +717,7 @@ def main() -> int:
     check_mcp_toolchain()
     check_cve_advisor()
     check_bin_name_maps()
+    check_single_tool_binary_aliases()
     check_git_execution_metadata()
     check_source_execution_metadata()
     check_audit_stream_prefix()

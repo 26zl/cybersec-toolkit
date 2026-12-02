@@ -156,6 +156,60 @@ declare -gA _APT_PREEXISTING=()
 # evaluated arithmetically and a package name aborts the install.
 declare -gA _APT_PRIOR_TOOLKIT=()
 
+# Registry entries with a "broken" reason in tools_config.json do not install on current
+# toolchains: batches and --tool skip them, and verify.sh does not count them as missing.
+# CYBERSEC_TRY_BROKEN=1 attempts them anyway.
+declare -gA _KNOWN_BROKEN=()
+_KNOWN_BROKEN_LOADED=false
+_BROKEN_REASON=""
+KNOWN_BROKEN_SKIPPED=()
+
+_load_known_broken() {
+    [[ "$_KNOWN_BROKEN_LOADED" == "true" ]] && return 0
+    _KNOWN_BROKEN_LOADED=true
+    local config="${SCRIPT_DIR:-.}/tools_config.json" name reason
+    [[ -f "$config" ]] && command -v python3 >/dev/null 2>&1 || return 0
+    while IFS=$'\t' read -r name reason; do
+        [[ -n "$name" && -n "$reason" ]] && _KNOWN_BROKEN["$name"]="$reason"
+    done < <(python3 -c '
+import json, sys
+for entry in json.load(open(sys.argv[1], encoding="utf-8")):
+    reason = entry.get("broken")
+    if isinstance(reason, str) and reason.split():
+        print(entry["name"], " ".join(reason.split()), sep="\t")
+' "$config" 2>/dev/null)
+}
+
+# _is_known_broken <registry-name> — true when the tool is skipped; the reason is left in _BROKEN_REASON.
+_is_known_broken() {
+    _BROKEN_REASON=""
+    [[ "${CYBERSEC_TRY_BROKEN:-0}" == "1" ]] && return 1
+    _load_known_broken
+    _BROKEN_REASON="${_KNOWN_BROKEN[$1]:-}"
+    [[ -n "$_BROKEN_REASON" ]]
+}
+
+# _drop_known_broken <array-name> <method> — removes known-broken tools from an aggregated batch.
+# Only methods whose array entries are registry names (git: name=url) are filtered; the
+# registry validator refuses "broken" on any other method.
+_drop_known_broken() {
+    local -n _batch_entries="$1"
+    local method="$2" entry name
+    local -a kept=()
+    [[ ${#_batch_entries[@]} -gt 0 ]] || return 0
+    for entry in "${_batch_entries[@]}"; do
+        name="$entry"
+        [[ "$method" == git ]] && name="${entry%%=*}"
+        if _is_known_broken "$name"; then
+            log_warn "Skipping $name — known broken upstream: $_BROKEN_REASON (CYBERSEC_TRY_BROKEN=1 tries it anyway)"
+            KNOWN_BROKEN_SKIPPED+=("$name")
+            continue
+        fi
+        kept+=("$entry")
+    done
+    _batch_entries=(${kept[@]+"${kept[@]}"})
+}
+
 # Batch APT install with progress and distro fixup
 install_apt_batch() {
     [[ "${_SKIP_BATCH_REINSTALL:-false}" == "true" ]] && return 0
@@ -967,7 +1021,22 @@ _setup_git_managed_cli() {
     fi
     if [[ -n "$entry" ]]; then
         [[ -f "$dest/pyproject.toml" || -f "$dest/setup.py" ]] || return 2
-        if ! _as_builder "cd '$dest_escaped' && python3 -m venv venv && venv/bin/python -m pip install ." >> "$LOG_FILE" 2>&1; then
+        local venv_cmd="python3 -m venv venv" pinned
+        if pinned=$(_pinned_python "$name"); then
+            if [[ "$pinned" == */* ]]; then
+                venv_cmd="'$(_escape_single_quoted "$pinned")' -m venv venv"
+            else
+                # The interpreter is kept inside the clone, so it goes with it and stays readable to every user.
+                local uv_cmd=""
+                command_exists uv || ensure_uv >> "$LOG_FILE" 2>&1 || true
+                if ! uv_cmd="$(_builder_cmd uv)"; then
+                    log_warn "$name needs Python $pinned: install python$pinned, or uv to fetch it"
+                    return 1
+                fi
+                venv_cmd="UV_PYTHON_INSTALL_DIR=.python '$(_escape_single_quoted "$uv_cmd")' venv --clear --seed --python '$pinned' venv"
+            fi
+        fi
+        if ! _as_builder "cd '$dest_escaped' && $venv_cmd && venv/bin/python -m pip install ." >> "$LOG_FILE" 2>&1; then
             log_warn "Package setup failed for $name; its CLI is not ready"
             return 1
         fi
@@ -1735,6 +1804,65 @@ except (OSError, tarfile.TarError, zipfile.BadZipFile) as exc:
 PY
 }
 
+# Release tarballs that ship links beside the binary. Their links are skipped,
+# never extracted; every other member gets the checks of _validate_release_archive.
+_RELEASE_TARBALLS_SKIPPING_LINKS=("osquery/osquery")
+
+_release_skips_links() {
+    local repo="$1" entry
+    for entry in "${_RELEASE_TARBALLS_SKIPPING_LINKS[@]}"; do
+        [[ "$entry" == "$repo" ]] && return 0
+    done
+    return 1
+}
+
+# Extract the regular files and directories of a release tarball with plain modes
+# and the invoking user as owner, skipping link members.
+_extract_release_tarball_without_links() {
+    local archive="$1"
+    local dest="$2"
+
+    python3 - "$archive" "$dest" <<'PY'
+import os
+import re
+import shutil
+import sys
+import tarfile
+from pathlib import Path, PurePosixPath
+
+archive, dest = sys.argv[1], Path(sys.argv[2])
+
+
+def reject(message):
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+try:
+    with tarfile.open(archive, "r:*") as items:
+        for member in items:
+            name = member.name.replace("\\", "/")
+            path = PurePosixPath(name)
+            if path.is_absolute() or ".." in path.parts or re.match(r"^[A-Za-z]:", name):
+                reject(f"unsafe archive member path: {member.name}")
+            if member.issym() or member.islnk():
+                print(f"skipped link archive member: {member.name}", file=sys.stderr)
+                continue
+            if not (member.isfile() or member.isdir()):
+                reject(f"unsupported archive member type: {member.name}")
+            target = dest.joinpath(*path.parts)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with items.extractfile(member) as source, open(target, "wb") as out:
+                shutil.copyfileobj(source, out)
+            os.chmod(target, 0o755 if member.mode & 0o111 else 0o644)
+except (OSError, tarfile.TarError) as exc:
+    reject(f"invalid tar archive: {exc}")
+PY
+}
+
 _module_tool_metadata() {
     local tool="$1" suffix="$2" metadata_name
     while IFS= read -r metadata_name; do
@@ -1981,16 +2109,24 @@ for asset in data.get('assets', []):
             is_archive=true
             content_root="$tmp_dir/extracted"
             mkdir -p "$content_root"
-            if ! _validate_release_archive "$tmp_dir/$asset_name" tar >>"$LOG_FILE" 2>&1; then
-                log_error "Unsafe or invalid tar archive: $asset_name — aborting"
-                rm -rf "$tmp_dir"
-                return 1
-            fi
-            # As root, tar would otherwise restore archive owners and group/world-write bits.
-            if ! tar --no-same-owner --no-same-permissions -xzf "$tmp_dir/$asset_name" -C "$content_root" 2>>"$LOG_FILE"; then
-                log_error "Failed to extract tar archive: $asset_name"
-                rm -rf "$tmp_dir"
-                return 1
+            if _release_skips_links "$repo"; then
+                if ! _extract_release_tarball_without_links "$tmp_dir/$asset_name" "$content_root" >>"$LOG_FILE" 2>&1; then
+                    log_error "Unsafe or invalid tar archive: $asset_name — aborting"
+                    rm -rf "$tmp_dir"
+                    return 1
+                fi
+            else
+                if ! _validate_release_archive "$tmp_dir/$asset_name" tar >>"$LOG_FILE" 2>&1; then
+                    log_error "Unsafe or invalid tar archive: $asset_name — aborting"
+                    rm -rf "$tmp_dir"
+                    return 1
+                fi
+                # As root, tar would otherwise restore archive owners and group/world-write bits.
+                if ! tar --no-same-owner --no-same-permissions -xzf "$tmp_dir/$asset_name" -C "$content_root" 2>>"$LOG_FILE"; then
+                    log_error "Failed to extract tar archive: $asset_name"
+                    rm -rf "$tmp_dir"
+                    return 1
+                fi
             fi
             ;;
         *.gz)
@@ -2529,7 +2665,8 @@ BINARY_RELEASES_BLUETEAM=(
     "mandiant/capa|capa|linux\\.zip$"
     "Neo23x0/Loki-RS|loki|loki-linux-x86_64-.*\\.tar\\.gz$"
     "Yamato-Security/hayabusa|hayabusa|lin-${_BINARY_RELEASE_ARCH_X64}-gnu\\.zip$|${GITHUB_TOOL_DIR}/hayabusa|hayabusa-*-lin-${_BINARY_RELEASE_ARCH_X64}-gnu"
-    "osquery/osquery|osqueryi|linux_x86_64\\.tar\\.gz$"
+    # osqueryi is a link to osqueryd, which starts the shell when it runs under that name.
+    "osquery/osquery|osqueryi|linux_x86_64\\.tar\\.gz$||osqueryd"
     "Yamato-Security/takajo|takajo|takajo-.*-lin-x64-gnu\\.zip$|${GITHUB_TOOL_DIR}/takajo|takajo-*-lin-x64-gnu"
 )
 BINARY_RELEASES_CONTAINERS=(

@@ -38,6 +38,14 @@ Changes to the Apache-2.0 skills (§4(b)): repository copies may add `source`/`l
 - The full Apache-2.0 text replaces a truncated upstream `LICENSE` in `implementing-attack-surface-management` and `performing-cloud-log-forensics-with-athena`.
 - Not vendored: the six upstream `SKILL.es.md` translations and `hunting-for-anomalous-powershell-execution/references/api-reference.md`.
 
+Each SnailSploit Claude-Red `offensive-*` description ends with an added sentence,
+"Use only for authorized security research, training, or assessment.", which
+`scripts/validate_claude_skills.py` requires. The four largest skills,
+`offensive-windows-boundaries`, `offensive-windows-mitigations`,
+`offensive-crash-analysis` and `offensive-basic-exploitation` (346–554 KiB), also
+carry `disable-model-invocation: true`, so Claude Code runs them only when the user
+invokes them by name.
+
 The remaining 31 skills (project developer skills, cross-skill coordinators,
 coverage-gap anchors, CTF methodology, and the `bounty-*` methodology set) are
 authored in this repository under its MIT license.

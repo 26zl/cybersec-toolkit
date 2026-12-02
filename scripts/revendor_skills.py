@@ -12,8 +12,9 @@ unmodified and is replaced by the target version. A file that upstream ships and
 the local copy lacks counts as deliberately removed and stays removed.
 
 SKILL.md frontmatter is merged key by key, so provenance keys added locally do
-not collide with an upstream edit on the neighbouring line. When both sides
-introduce the same key, the upstream value wins.
+not collide with an upstream edit on the neighbouring line. A key that both
+sides introduce with different values is a conflict, like a key both changed:
+upstream adding a description must not silently replace a local one.
 
 A source moves as a whole. If any of its skills conflicts, nothing is written and
 the conflicts are reported, so the recorded pin never describes a mixed state.
@@ -276,7 +277,7 @@ def merge_frontmatter(base: Blocks, ours: Blocks, theirs: Blocks) -> Blocks | No
         before, local, upstream = b.get(key), o.get(key), t.get(key)
         if local == upstream or upstream == before:
             value = local
-        elif local == before or before is None:
+        elif local == before:
             value = upstream
         else:
             return None

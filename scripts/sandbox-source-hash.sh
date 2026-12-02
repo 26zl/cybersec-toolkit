@@ -10,13 +10,13 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # The files COPYed into sandbox/Dockerfile that determine the server's behaviour.
+# mcp_server/README.md is copied only as package metadata, so a docs edit does not make the image stale.
 mapfile -t files < <(
     {
         printf '%s\n' \
             mcp_server/*.py \
             mcp_server/pyproject.toml \
             mcp_server/uv.lock \
-            mcp_server/README.md \
             tools_config.json \
             install.sh \
             sandbox/Dockerfile \

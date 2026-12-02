@@ -8,6 +8,7 @@ Edit the script rules, then regenerate this file when skill inventory changes.
 1. Start broad work with T0/T1 skills, then add a specialist only when the target platform or tool is clear.
 1. Prefer coverage anchors for GRC, AI/LLM, IoT/embedded, mainframe, telecom/5G, SAP/ERP, and supply-chain work.
 1. Treat T3 skills as exact-match playbooks. They are useful, but noisy for open-ended prompts.
+1. T4 skills are too large to load whole and run only when the user invokes them by name. Do not read their SKILL.md; name them to the user instead.
 1. For offensive or simulation skills, confirm authorization and environment before acting.
 
 ## Tier Counts
@@ -15,10 +16,11 @@ Edit the script rules, then regenerate this file when skill inventory changes.
 | Tier | Skills |
 | --- | ---: |
 | T0-router-and-project | 14 |
-| T1-core | 83 |
+| T1-core | 80 |
 | T1-coverage-anchor | 7 |
-| T2-operational | 205 |
+| T2-operational | 204 |
 | T3-specialist | 571 |
+| T4-user-invoked | 4 |
 
 ## Domain Counts
 
@@ -120,12 +122,12 @@ Top skills per domain. Use these as the first candidates before searching the lo
 | 93 | `offensive-parameter-pollution` | T1-core | sensitive-offensive |
 | 93 | `offensive-request-smuggling` | T1-core | sensitive-offensive |
 | 93 | `offensive-sqli` | T1-core | sensitive-offensive |
+| 93 | `offensive-ssti` | T1-core | sensitive-offensive |
 | 93 | `offensive-waf-bypass` | T1-core | sensitive-offensive |
 | 90 | `offensive-deserialization` | T1-core | sensitive-offensive |
 | 90 | `offensive-file-upload` | T1-core | sensitive-offensive |
 | 90 | `offensive-graphql` | T1-core | sensitive-offensive |
 | 90 | `offensive-idor` | T1-core | normal |
-| 90 | `offensive-open-redirect` | T1-core | sensitive-offensive |
 
 ### cloud_security
 
@@ -340,8 +342,8 @@ Top skills per domain. Use these as the first candidates before searching the lo
 
 | Priority | Skill | Tier | Sensitivity |
 | ---: | --- | --- | --- |
-| 93 | `offensive-basic-exploitation` | T1-core | sensitive-offensive |
-| 93 | `offensive-crash-analysis` | T1-core | normal |
+| 93 | `offensive-basic-exploitation` | T4-user-invoked | sensitive-offensive |
+| 93 | `offensive-crash-analysis` | T4-user-invoked | normal |
 | 93 | `offensive-edr-evasion` | T1-core | sensitive-offensive |
 | 93 | `offensive-exploit-development` | T1-core | normal |
 | 93 | `offensive-fuzzing` | T1-core | normal |

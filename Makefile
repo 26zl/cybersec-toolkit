@@ -56,7 +56,7 @@ test-py: ## MCP server tests (pytest)
 test-scripts: ## Repository tooling tests (unittest over scripts/test_*.py)
 	python3 -m unittest discover -s scripts -p "test_*.py"
 
-test-sandbox: ## Kata sandbox provider tests (node --test; needs sandbox deps)
+test-sandbox: ## Sandbox VM provider tests (node --test; needs sandbox deps)
 	@if [ -d sandbox/node_modules ]; then node --test sandbox/*.test.mjs; \
 	else echo "ERROR: sandbox deps missing — run 'npm --prefix sandbox ci --ignore-scripts' (or 'make setup')" >&2; exit 1; fi
 
@@ -122,7 +122,7 @@ mcp: ## Launch the MCP server inspector (web UI)
 docker: ## Build the Docker image
 	docker build -t cybersec-toolkit .
 
-sandbox-image: ## Build the Kata sandbox image used by scripts/mcp-launch.sh (TOOLKIT_PROFILE=ctf bakes in a profile)
+sandbox-image: ## Build the sandbox VM image used by scripts/mcp-launch.sh (TOOLKIT_PROFILE=ctf bakes in a profile)
 	docker build -f sandbox/Dockerfile \
 		--build-arg SANDBOX_SOURCE_HASH="$$(bash scripts/sandbox-source-hash.sh)" \
 		$(if $(TOOLKIT_PROFILE),--build-arg TOOLKIT_PROFILE='$(TOOLKIT_PROFILE)') \

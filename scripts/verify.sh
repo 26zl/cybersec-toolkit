@@ -104,8 +104,22 @@ _init_log_file "$SCRIPT_DIR/tool_verification.log"
 TOTAL_CHECKED=0
 TOTAL_FOUND=0
 TOTAL_MISSING=0
+TOTAL_KNOWN_BROKEN=0
 
 # Helpers
+# _report_missing <name> <message> — counts a tool that is not installed. One the registry marks as
+# known broken is not a failure: the installer skips it, so it is reported apart and not counted as checked.
+_report_missing() {
+    if _is_known_broken "$1"; then
+        TOTAL_CHECKED=$((TOTAL_CHECKED - 1))
+        TOTAL_KNOWN_BROKEN=$((TOTAL_KNOWN_BROKEN + 1))
+        [[ "$SUMMARY_ONLY" == "false" ]] && log_warn "$1 — not installed: known broken upstream ($_BROKEN_REASON)"
+        return 0
+    fi
+    TOTAL_MISSING=$((TOTAL_MISSING + 1))
+    vlog_error "$2"
+}
+
 check_cmd() {
     local tool="$1"
     local version_cmd="${2:-}"
@@ -125,8 +139,7 @@ check_cmd() {
         fi
         return 0
     else
-        TOTAL_MISSING=$((TOTAL_MISSING + 1))
-        vlog_error "$tool — NOT installed"
+        _report_missing "$tool" "$tool — NOT installed"
         return 1
     fi
 }
@@ -150,8 +163,7 @@ check_npm() {
         return 0
     fi
 
-    TOTAL_MISSING=$((TOTAL_MISSING + 1))
-    vlog_error "$pkg — NOT installed"
+    _report_missing "$pkg" "$pkg — NOT installed"
     return 1
 }
 
@@ -166,8 +178,7 @@ check_dir() {
         vlog_success "$name — $path"
         return 0
     else
-        TOTAL_MISSING=$((TOTAL_MISSING + 1))
-        vlog_error "$name — NOT found at $path"
+        _report_missing "$name" "$name — NOT found at $path"
         return 1
     fi
 }
@@ -247,8 +258,7 @@ check_pipx() {
         fi
     fi
 
-    TOTAL_MISSING=$((TOTAL_MISSING + 1))
-    vlog_error "$tool — NOT installed"
+    _report_missing "$tool" "$tool — NOT installed"
     return 1
 }
 
@@ -264,8 +274,7 @@ check_cmd_any() {
             return 0
         fi
     done
-    TOTAL_MISSING=$((TOTAL_MISSING + 1))
-    vlog_error "$label — NOT installed (tried: $*)"
+    _report_missing "$label" "$label — NOT installed (tried: $*)"
     return 1
 }
 
@@ -284,8 +293,7 @@ check_build() {
     while IFS='|' read -r relative binary; do
         [[ -n "$relative" ]] || continue
         if ! command_exists "$binary" && [[ ! -x "$dir/$relative" ]]; then
-            TOTAL_MISSING=$((TOTAL_MISSING + 1))
-            vlog_error "$name — required executable $binary NOT found"
+            _report_missing "$name" "$name — required executable $binary NOT found"
             return 1
         fi
     done < <(_source_build_bins "$name")
@@ -303,13 +311,11 @@ check_build() {
             vlog_success "$name — built at $dir"
             return 0
         else
-            TOTAL_MISSING=$((TOTAL_MISSING + 1))
-            vlog_error "$name — cloned at $dir but build artifacts NOT found"
+            _report_missing "$name" "$name — cloned at $dir but build artifacts NOT found"
             return 1
         fi
     else
-        TOTAL_MISSING=$((TOTAL_MISSING + 1))
-        vlog_error "$name — NOT found at $dir"
+        _report_missing "$name" "$name — NOT found at $dir"
         return 1
     fi
 }
@@ -336,8 +342,7 @@ check_cargo() {
         fi
         return 0
     else
-        TOTAL_MISSING=$((TOTAL_MISSING + 1))
-        vlog_error "$crate — NOT installed"
+        _report_missing "$crate" "$crate — NOT installed"
         return 1
     fi
 }
@@ -867,6 +872,7 @@ else
     log_success "Missing: 0"
 fi
 log_info    "Total checked: $TOTAL_CHECKED"
+[[ "$TOTAL_KNOWN_BROKEN" -gt 0 ]] && log_warn "Known broken upstream, not installed: $TOTAL_KNOWN_BROKEN"
 # Color-code coverage percentage
 if [[ "$_pct" -ge 80 ]]; then
     log_success "Coverage: ${_pct}%"

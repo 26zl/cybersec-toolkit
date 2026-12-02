@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from mcp_server.advisor_utils import TOOL_ALIASES
+from mcp_server.advisor_utils import TOOL_ALIASES, build_tool_status_list, missing_tool_notice
 from mcp_server.ctf_advisor import (
     CATEGORY_ALIASES,
     CTF_CATEGORY_MAP,
@@ -71,6 +72,25 @@ class TestAdvisorNotices:
         # install.sh --tool-resolvable method (pipx, under its registry name).
         assert notice["install_single_tool"] == "./install.sh --tool z3-solver"
         assert "agent_action" in notice
+
+    def test_known_broken_tool_gets_its_reason_instead_of_an_install_offer(self, tmp_path: Path) -> None:
+        registry = [
+            {"name": "zz-broken", "method": "pipx", "module": "crypto", "url": "", "broken": "needs Python 3.10"},
+            {"name": "zz-fine", "method": "pipx", "module": "crypto", "url": ""},
+        ]
+        (tmp_path / "tools_config.json").write_text(json.dumps(registry), encoding="utf-8")
+        with patch("shutil.which", return_value=None):
+            db = ToolsDatabase(project_root=tmp_path)
+            entries, _ = build_tool_status_list([("zz-broken", "x"), ("zz-fine", "y")], db)
+        assert entries[0]["known_broken"] == "needs Python 3.10"
+        assert "known_broken" not in entries[1]
+        notice = missing_tool_notice(entries, ["crypto"], db)
+        assert notice["known_broken"] == {"zz-broken": "needs Python 3.10"}
+        assert notice["install_single_tool"] == "./install.sh --tool zz-fine"
+        assert "known_broken" in notice["agent_action"]
+        only_broken = missing_tool_notice(entries[:1], ["crypto"], db)
+        assert "install_modules" not in only_broken
+        assert "install_single_tool" not in only_broken
 
     def test_no_single_tool_command_when_only_venv_libraries_are_missing(
         self, tools_db: ToolsDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

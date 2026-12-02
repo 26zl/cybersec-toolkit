@@ -53,7 +53,7 @@ whatever pre-execution hook they provide — the logic is not Claude Code-specif
 ### Claude Code verification
 
 1. Run `/mcp` and confirm `cybersec-tools` is connected. On hosts without KVM
-   (macOS, Windows) the default Kata launcher fails closed; start
+   (macOS, Windows) the default sandbox launcher fails closed; start
    Claude Code as `CYBERSEC_SANDBOX_MODE=local claude` for repository work
    only and leave `.mcp.json` unchanged. Local mode removes the VM boundary for
    target work too, so do not export it in a shell profile (`docs/SANDBOX.md`).

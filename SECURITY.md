@@ -49,12 +49,12 @@ For context when evaluating a report:
 - **MCP Python dependencies** — resolved by `uv` with a 5-day `exclude-newer` release-age window for project runtime dependencies
 - **GitHub Actions** — all SHA-pinned with version comments; `zizmor` audits every workflow and the Dependabot config; `step-security/harden-runner` audits egress in every job that runs on the runner itself (audit mode, not blocking; it cannot observe the four distro-container integration jobs)
 - **MCP execution engine** — tool allowlisting, argument sanitization (blocks `|`, backtick, `$(`, `${`; `;` and `&` pass through as literals since no shell is used), protected write destinations, per-tool blocked flags, private/loopback network and SSH scope by default, rate limiting, and audit logging
-- **Execution sandbox** — the launcher starts the MCP server in a per-session Kata Containers VM by default ([`docs/SANDBOX.md`](docs/SANDBOX.md)); `--local` is the explicit host-mode opt-out. Audit records are hash-chained and mirrored out of the VM
-- **MCP script execution** — off by default; `CYBERSEC_MCP_ALLOW_SCRIPTS=1` is an explicit code-execution opt-in outside the policy layer (OS isolation only from the Kata VM) and is not constrained by `CYBERSEC_MCP_ALLOW_EXTERNAL`
+- **Execution sandbox** — the launcher starts the MCP server in a disposable per-session VM (Kata Containers) by default ([`docs/SANDBOX.md`](docs/SANDBOX.md)); `--local` is the explicit host-mode opt-out. Audit records are hash-chained and mirrored out of the VM
+- **MCP script execution** — off by default; `CYBERSEC_MCP_ALLOW_SCRIPTS=1` is an explicit code-execution opt-in outside the policy layer (OS isolation only from the sandbox VM) and is not constrained by `CYBERSEC_MCP_ALLOW_EXTERNAL`
 
 The MCP execution policy is not an OS sandbox. Allowed tools keep the MCP
 process user's permissions, and disabling `run_script` does not prevent a tool
-from launching child processes or loading plugins. The OS boundary is the Kata
+from launching child processes or loading plugins. The OS boundary is the sandbox
 VM; in `--local` mode that user is the operator and there is none.
 
 The network-scope policy (private/loopback by default) validates tool

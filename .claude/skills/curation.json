@@ -511,6 +511,20 @@
     },
     {
       "domain": "appsec_web_api",
+      "name": "offensive-ssti",
+      "priority": 93,
+      "reasons": [
+        "source:claude-red",
+        "broad-workflow",
+        "clear-trigger",
+        "descriptive"
+      ],
+      "sensitivity": "sensitive-offensive",
+      "source": "claude-red",
+      "tier": "T1-core"
+    },
+    {
+      "domain": "appsec_web_api",
       "name": "offensive-waf-bypass",
       "priority": 93,
       "reasons": [
@@ -699,11 +713,12 @@
         "source:claude-red",
         "broad-workflow",
         "clear-trigger",
-        "descriptive"
+        "descriptive",
+        "user-invoked-only"
       ],
       "sensitivity": "sensitive-offensive",
       "source": "claude-red",
-      "tier": "T1-core"
+      "tier": "T4-user-invoked"
     },
     {
       "domain": "redteam_pentest",
@@ -713,11 +728,12 @@
         "source:claude-red",
         "broad-workflow",
         "clear-trigger",
-        "descriptive"
+        "descriptive",
+        "user-invoked-only"
       ],
       "sensitivity": "normal",
       "source": "claude-red",
-      "tier": "T1-core"
+      "tier": "T4-user-invoked"
     },
     {
       "domain": "redteam_pentest",
@@ -867,11 +883,12 @@
         "source:claude-red",
         "broad-workflow",
         "clear-trigger",
-        "descriptive"
+        "descriptive",
+        "user-invoked-only"
       ],
       "sensitivity": "sensitive-offensive",
       "source": "claude-red",
-      "tier": "T1-core"
+      "tier": "T4-user-invoked"
     },
     {
       "domain": "redteam_pentest",
@@ -881,11 +898,12 @@
         "source:claude-red",
         "broad-workflow",
         "clear-trigger",
-        "descriptive"
+        "descriptive",
+        "user-invoked-only"
       ],
       "sensitivity": "sensitive-offensive",
       "source": "claude-red",
-      "tier": "T1-core"
+      "tier": "T4-user-invoked"
     },
     {
       "domain": "ai_llm_security",
@@ -1419,19 +1437,6 @@
       "sensitivity": "sensitive-offensive",
       "source": "transilience",
       "tier": "T1-core"
-    },
-    {
-      "domain": "appsec_web_api",
-      "name": "offensive-ssti",
-      "priority": 85,
-      "reasons": [
-        "source:claude-red",
-        "clear-trigger",
-        "descriptive"
-      ],
-      "sensitivity": "sensitive-offensive",
-      "source": "claude-red",
-      "tier": "T2-operational"
     },
     {
       "domain": "appsec_web_api",
@@ -12496,10 +12501,11 @@
   ],
   "tier_counts": {
     "T0-router-and-project": 14,
-    "T1-core": 83,
+    "T1-core": 80,
     "T1-coverage-anchor": 7,
-    "T2-operational": 205,
-    "T3-specialist": 571
+    "T2-operational": 204,
+    "T3-specialist": 571,
+    "T4-user-invoked": 4
   },
   "total_skills": 880
 }

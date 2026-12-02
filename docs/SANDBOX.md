@@ -1,13 +1,14 @@
 # Sandboxed Execution
 
-The MCP server runs inside a Kata Containers VM by default. Security tools
+The MCP server runs inside a disposable VM by default, built on Kata
+Containers. Security tools
 therefore execute behind a hardware-virtualized boundary instead of as the host
 user, which is what makes the toolkit usable on machines that also hold data
 unrelated to the engagement.
 
 ```text
 Sandcastle            agent orchestration (optional layer)
-  └─ Kata Container   strong execution isolation (own kernel, own VM)
+  └─ VM sandbox       strong execution isolation (own kernel, Kata Containers)
        └─ cybersec-toolkit MCP
             └─ nmap / nuclei / semgrep / binwalk / ...
 ```
@@ -564,6 +565,11 @@ this document as the isolated one.
 
 ## Troubleshooting
 
+A launcher that cannot start the sandbox prints the reason on stderr and answers
+the client's `initialize` request with it, so the client reports the reason rather
+than a closed connection. That answer never names a `CYBERSEC_SANDBOX_ALLOW_*`
+switch: a client may pass it on to the model, and those switches weaken the sandbox.
+
 | Message | Cause |
 | ------- | ----- |
 | `No Kata runtime is registered with Docker` | Kata is not installed, or not in `/etc/docker/daemon.json`. Check `docker info --format '{{json .Runtimes}}'`. |
@@ -573,7 +579,7 @@ this document as the isolated one.
 | `Kata sandbox requires Node.js 22+` | Install Node.js 22 or newer. |
 | `Install sandbox dependencies` | Run `npm --prefix sandbox ci --ignore-scripts`. |
 | `Rejected unauthenticated audit record` on every record | The sandbox image predates the launcher. Run `make sandbox-image`. |
-| `was not built from this checkout's server sources` | The image carries older server and policy code than the checkout. Run `make sandbox-image`, or set `CYBERSEC_SANDBOX_ALLOW_STALE_IMAGE=1` to boot it anyway. |
+| `was not built from this checkout's server sources` (in the client: `was built from older server sources`) | The image carries older server and policy code than the checkout. Run `make sandbox-image`, or set `CYBERSEC_SANDBOX_ALLOW_STALE_IMAGE=1` to boot it anyway. |
 | `Network scope '...' could not be enforced` | The reason follows the colon: a name that does not resolve, an image built before nftables was added (`make sandbox-image`), or a probe that got through. Nothing was started. |
 | `is inside the toolkit checkout` | Mount a case directory outside this repository: the client reads instruction files, skills and MCP settings from the project tree. |
 

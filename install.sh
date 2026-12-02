@@ -456,6 +456,10 @@ fi
 # shellcheck disable=SC2034  # Arrays read via nameref
 install_single_tool() {
     local tool="$1"
+    if _is_known_broken "$tool"; then
+        log_warn "Skipping $tool — known broken upstream: $_BROKEN_REASON (CYBERSEC_TRY_BROKEN=1 tries it anyway)"
+        return 0
+    fi
     # An explicit --tool request overrides method-wide skip flags.
     local SKIP_PIPX=false SKIP_GO=false SKIP_CARGO=false SKIP_GEMS=false
     local SKIP_GIT=false SKIP_BINARY=false SKIP_SOURCE=false
@@ -673,6 +677,7 @@ install_single_tool() {
             case "$_binary" in
                 d2j-dex2jar) _registry_name="dex2jar" ;;
                 heimdall) _registry_name="heimdall-rs" ;;
+                osqueryi) _registry_name="osquery" ;;
             esac
             if [[ "$tool" == "$_binary" || "$tool" == "$_registry_name" ]]; then
                 log_info "Installing $tool from GitHub releases..."
@@ -1484,6 +1489,8 @@ main() {
     fi
     log_info "Tools installed: $tools_installed"
     [[ "$tools_existing" -gt 0 ]] && log_info "Already present (left alone): $tools_existing"
+    [[ ${#KNOWN_BROKEN_SKIPPED[@]} -gt 0 ]] \
+        && log_warn "Skipped as known broken upstream: ${KNOWN_BROKEN_SKIPPED[*]} (CYBERSEC_TRY_BROKEN=1 tries them)"
     if _installation_failed; then
         [[ "$TOTAL_MODULE_FAILURES" -gt 0 ]] && log_error "Modules with failures: $TOTAL_MODULE_FAILURES"
         log_error "Total tool failures: $TOTAL_TOOL_FAILURES"
@@ -1556,6 +1563,12 @@ install_modules() {
         fi
     done
 
+    _drop_known_broken _ALL_APT apt
+    _drop_known_broken _ALL_PIPX pipx
+    _drop_known_broken _ALL_CARGO cargo
+    _drop_known_broken _ALL_GEMS gem
+    _drop_known_broken _ALL_NPM npm
+    _drop_known_broken _ALL_GIT git
     log_info "  APT: ${#_ALL_APT[@]}, pipx: ${#_ALL_PIPX[@]}, Go: ${#_ALL_GO[@]}, Cargo: ${#_ALL_CARGO[@]}, Gems: ${#_ALL_GEMS[@]}, npm: ${#_ALL_NPM[@]}, Git: ${#_ALL_GIT[@]}, Binary: ${#_ALL_BINARY[@]}"
     # Stage 2/4: Single APT transaction for ALL packages
     echo ""

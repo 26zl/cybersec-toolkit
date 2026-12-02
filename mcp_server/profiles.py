@@ -465,6 +465,7 @@ def recommend_install(task: str, tools_db: ToolsDatabase) -> dict:
                     "module": t["module"],
                     "method": t["method"],
                     "installed": tools_db.check_installed(t["name"])["installed"],
+                    **({"known_broken": t["broken"]} if t.get("broken") else {}),
                 }
                 for t in mentioned_tools
             ],
@@ -619,8 +620,11 @@ def _individual_install_commands(mentioned_tools: list[dict]) -> dict:
     --tool covers only the methods in SINGLE_TOOL_METHODS. The rest need their module,
     offered as an alternative rather than as a step to run after the --tool command.
     """
-    single = [t["name"] for t in mentioned_tools if t["method"] in SINGLE_TOOL_METHODS]
-    module_tools = [t for t in mentioned_tools if t["method"] not in SINGLE_TOOL_METHODS]
+    # The installer skips a tool the registry marks as broken, so no command is offered for one.
+    broken = {t["name"]: t["broken"] for t in mentioned_tools if t.get("broken")}
+    installable = [t for t in mentioned_tools if t["name"] not in broken]
+    single = [t["name"] for t in installable if t["method"] in SINGLE_TOOL_METHODS]
+    module_tools = [t for t in installable if t["method"] not in SINGLE_TOOL_METHODS]
     module_only = sorted({t["module"] for t in module_tools})
     module_commands = _build_install_commands(
         modules=module_only,
@@ -628,14 +632,16 @@ def _individual_install_commands(mentioned_tools: list[dict]) -> dict:
         enable_docker=any(t["method"] == "docker" for t in module_tools),
     )
     if not single:
-        return {"install_commands": module_commands}
+        return {"install_commands": module_commands, **({"known_broken": broken} if broken else {})}
     result: dict = {
         "install_commands": _build_install_commands(tools=single, include_c2=any(name in C2_TOOLS for name in single))
     }
+    if broken:
+        result["known_broken"] = broken
     if module_only:
         result["alternative_module_install"] = {
             "reason": "These tools cannot be installed with --tool; run this as a separate command.",
-            "tools": [t["name"] for t in mentioned_tools if t["method"] not in SINGLE_TOOL_METHODS],
+            "tools": [t["name"] for t in module_tools],
             "commands": module_commands,
         }
     return result

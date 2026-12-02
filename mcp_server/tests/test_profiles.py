@@ -67,6 +67,19 @@ class TestRecommendInstall:
         assert "lynis" in tool_names
         assert "grype" in tool_names
 
+    def test_known_broken_tool_gets_no_install_command(self, tmp_path: Path) -> None:
+        registry = [
+            {"name": "lynis", "method": "apt", "module": "blueteam", "url": ""},
+            {"name": "grype", "method": "apt", "module": "containers", "url": "", "broken": "fixture reason"},
+        ]
+        (tmp_path / "tools_config.json").write_text(json.dumps(registry), encoding="utf-8")
+        with patch("shutil.which", return_value=None):
+            result = recommend_install("I need lynis and grype", ToolsDatabase(project_root=tmp_path))
+        assert result["recommendation"] == "individual_tools"
+        assert result["known_broken"] == {"grype": "fixture reason"}
+        assert {t["name"]: t.get("known_broken") for t in result["tools"]} == {"lynis": None, "grype": "fixture reason"}
+        assert result["install_commands"] and all("grype" not in command for command in result["install_commands"])
+
     def test_strong_profile_match(self, tools_db: ToolsDatabase) -> None:
         with patch("shutil.which", return_value=None):
             result = recommend_install("CTF capture the flag competition", tools_db)

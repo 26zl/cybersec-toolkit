@@ -29,8 +29,8 @@ various AI coding clients, MCP hosts, and model runtimes.
 
 All clients use the same MCP server. The canonical launcher is
 `scripts/mcp-launch.sh`. It determines the repository root from its own
-location and starts the FastMCP server over stdio inside a Kata Containers
-VM, so tools execute behind a hardware-virtualized boundary rather than as
+location and starts the FastMCP server over stdio inside a disposable VM
+sandbox, so tools execute behind a hardware-virtualized boundary rather than as
 the host user. See [`SANDBOX.md`](SANDBOX.md) for host prerequisites.
 
 **From the repository root:**
@@ -587,7 +587,9 @@ VM by default, and as the host user in `--local` mode.
 
 ### Sandbox will not start
 
-The launcher reports the reason — no Kata runtime registered, missing image,
+The launcher prints the reason on stderr and answers the client's `initialize`
+request with it, so the client shows the reason rather than a closed
+connection: no Kata runtime registered, a missing or stale image, an
 unreachable Docker daemon, or Node.js older than 22. See
 [`SANDBOX.md`](SANDBOX.md#troubleshooting), or use `--local` to run on the
 host without the VM boundary.

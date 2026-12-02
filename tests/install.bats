@@ -369,6 +369,24 @@ EOF
     assert_output --partial "BINARY=gitleaks/gitleaks|gitleaks"
 }
 
+@test "install_single_tool finds binary releases by their registry name" {
+    run bash -c '
+        set --
+        export PKG_MANAGER=apt DISTRO_ID=debian DISTRO_NAME=debian
+        source "'"$INSTALL_SH"'"
+        export LOG_FILE=/dev/null
+        download_github_release() {
+            echo "BINARY=$1|$2|$5"
+            return 0
+        }
+        for tool in dex2jar heimdall-rs osquery; do install_single_tool "$tool"; done
+    ' < /dev/null
+    assert_success
+    assert_output --partial "BINARY=pxb1988/dex2jar|d2j-dex2jar|"
+    assert_output --partial "|heimdall|"
+    assert_output --partial "BINARY=osquery/osquery|osqueryi|osqueryd"
+}
+
 @test "install_single_tool preserves explicit archive binary aliases" {
     run bash -lc '
         set --
@@ -383,6 +401,30 @@ EOF
     '
     assert_success
     assert_output --partial "ARCHIVE_BINARY=medusa"
+}
+
+@test "install_single_tool skips a tool the registry marks as broken unless asked to try it" {
+    local registry="$BATS_TEST_TMPDIR/registry"
+    mkdir -p "$registry"
+    printf '[{"name": "ropper", "method": "pipx", "module": "pwn", "url": "https://example.invalid", "broken": "fixture reason"}]\n' \
+        > "$registry/tools_config.json"
+    run bash -c '
+        set --
+        export PKG_MANAGER=apt DISTRO_ID=debian DISTRO_NAME=debian
+        source "'"$INSTALL_SH"'"
+        export LOG_FILE=/dev/null SCRIPT_DIR="'"$registry"'"
+        ensure_pipx() { return 0; }
+        pipx_install() { return 0; }
+        track_version() { :; }
+        install_single_tool ropper
+        echo "---"
+        CYBERSEC_TRY_BROKEN=1 install_single_tool ropper
+    ' < /dev/null
+    assert_success
+    assert_line --index 0 --partial "Skipping ropper — known broken upstream: fixture reason"
+    assert_line --index 1 "---"
+    assert_line --index 2 --partial "Installing ropper via pipx"
+    assert_line --index 3 --partial "Installed: ropper"
 }
 
 @test "install_single_tool finds build-from-source tools" {

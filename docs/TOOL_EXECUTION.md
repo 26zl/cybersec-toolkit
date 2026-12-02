@@ -35,7 +35,7 @@ The optional client shell guard reads CLI names and aliases from the same regist
 
 ## Host-control functionality
 
-Both tools remain in the registry and can be inspected without enabling their operational modes. Set the applicable variable in the MCP server environment and restart that server. Only the value `1` enables a switch; `true`, `yes`, `0` and an unset variable do not. The launcher forwards both switches into Kata, and the startup audit record includes their settings. `get_tool_info` reports the required switch and its effective state under `execution.activation`.
+Both tools remain in the registry and can be inspected without enabling their operational modes. Set the applicable variable in the MCP server environment and restart that server. Only the value `1` enables a switch; `true`, `yes`, `0` and an unset variable do not. The launcher forwards both switches into the sandbox VM, and the startup audit record includes their settings. `get_tool_info` reports the required switch and its effective state under `execution.activation`.
 
 | Tool | Explicit activation | Functionality |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Both tools remain in the registry and can be inspected without enabling their op
 
 Nipe's stop routine flushes OUTPUT rules, including rules that were present before Nipe started. Routing/firewall changes can interrupt network and SSH connections. The installed wrapper uses the Nipe clone as its working directory because its Perl modules and `.configs` paths are relative; other Git wrappers preserve the caller's working directory.
 
-These switches grant permission in the MCP policy, not OS privileges or a sandbox escape. Actual operations still require operator authorization, suitable permissions, dependencies and access to the relevant devices/network namespace. Kata affects the guest; a remote invocation affects the selected remote host. Enabling either tool does not enable `run_script` or relax the policies of other `run_tool` routes. usbkill's configured commands are arbitrary code, including possible network access outside argv target validation; the sandbox scope firewall remains the network boundary.
+These switches grant permission in the MCP policy, not OS privileges or a sandbox escape. Actual operations still require operator authorization, suitable permissions, dependencies and access to the relevant devices/network namespace. In sandbox mode they affect the guest VM; a remote invocation affects the selected remote host. Enabling either tool does not enable `run_script` or relax the policies of other `run_tool` routes. usbkill's configured commands are arbitrary code, including possible network access outside argv target validation; the sandbox scope firewall remains the network boundary.
 
 ## Git catalog evidence
 

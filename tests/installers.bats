@@ -138,6 +138,158 @@ PY
     grep -q "^zz-fake-tool|binary|v1|" "$VERSION_FILE"
 }
 
+_osquery_like_fixture() {
+    mkdir -p "$TEST_TMPDIR/src/opt/osquery/bin" "$TEST_TMPDIR/src/usr/bin" "$PIPX_BIN_DIR"
+    printf '#!/bin/sh\necho "shell as ${0##*/}"\n' > "$TEST_TMPDIR/src/opt/osquery/bin/osqueryd"
+    chmod 0755 "$TEST_TMPDIR/src/opt/osquery/bin/osqueryd"
+    ln -s /opt/osquery/bin/osqueryd "$TEST_TMPDIR/src/usr/bin/osqueryi"
+    tar -czf "$TEST_TMPDIR/fixture.tar.gz" -C "$TEST_TMPDIR/src" .
+    _gh_api_get() {
+        printf '{"tag_name":"5.0.0","assets":[{"name":"osquery-5.0.0_1.linux_x86_64.tar.gz","browser_download_url":"https://example.invalid/osquery-5.0.0_1.linux_x86_64.tar.gz"}]}'
+    }
+    curl() {
+        local out=""
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        cp "$TEST_TMPDIR/fixture.tar.gz" "$out"
+    }
+}
+
+@test "osquery installs osqueryd as osqueryi and never extracts the tarball's link" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    export VERSION_FILE="$TEST_TMPDIR/.versions" FAST_MODE=true SYS_ARCH=amd64
+    export PIPX_BIN_DIR="$TEST_TMPDIR/bin" LOG_FILE="$TEST_TMPDIR/install.log"
+    _osquery_like_fixture
+
+    run download_github_release "osquery/osquery" "osqueryi" "linux_x86_64\\.tar\\.gz$" "" "osqueryd"
+    assert_success
+    [[ -f "$PIPX_BIN_DIR/osqueryi" && ! -L "$PIPX_BIN_DIR/osqueryi" ]]
+    run "$PIPX_BIN_DIR/osqueryi"
+    assert_output "shell as osqueryi"
+    grep -q "skipped link archive member: ./usr/bin/osqueryi" "$LOG_FILE"
+}
+
+@test "a release tarball with a link is still refused outside the link-skipping list" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    export VERSION_FILE="$TEST_TMPDIR/.versions" FAST_MODE=true SYS_ARCH=amd64
+    export PIPX_BIN_DIR="$TEST_TMPDIR/bin" LOG_FILE="$TEST_TMPDIR/install.log"
+    _osquery_like_fixture
+
+    run download_github_release "example/not-osquery" "osqueryi" "linux_x86_64\\.tar\\.gz$" "" "osqueryd"
+    assert_failure
+    assert_output --partial "Unsafe or invalid tar archive"
+    [[ ! -e "$PIPX_BIN_DIR/osqueryi" ]]
+}
+
+@test "the link-skipping extractor still refuses special members and traversal" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    mkdir -p "$TEST_TMPDIR/src" "$TEST_TMPDIR/out"
+    mkfifo "$TEST_TMPDIR/src/pipe"
+    tar -czf "$TEST_TMPDIR/fifo.tar.gz" -C "$TEST_TMPDIR/src" pipe
+    run _extract_release_tarball_without_links "$TEST_TMPDIR/fifo.tar.gz" "$TEST_TMPDIR/out"
+    assert_failure
+    assert_output --partial "unsupported archive member type"
+
+    python3 - "$TEST_TMPDIR/escape.tar.gz" <<'PY'
+import io
+import sys
+import tarfile
+
+with tarfile.open(sys.argv[1], "w:gz") as archive:
+    info = tarfile.TarInfo("../escaped")
+    info.size = 2
+    archive.addfile(info, io.BytesIO(b"x\n"))
+PY
+    run _extract_release_tarball_without_links "$TEST_TMPDIR/escape.tar.gz" "$TEST_TMPDIR/out"
+    assert_failure
+    assert_output --partial "unsafe archive member path"
+    [[ ! -e "$TEST_TMPDIR/escaped" ]]
+}
+
+@test "known-broken registry entries are dropped from batches with their reason" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    export SCRIPT_DIR="$TEST_TMPDIR"
+    cat > "$TEST_TMPDIR/tools_config.json" <<'EOF'
+[
+  {"name": "zz-broken-git", "method": "git", "module": "misc", "url": "https://example.invalid/a", "broken": "does not build with GCC 99"},
+  {"name": "zz-broken-pipx", "method": "pipx", "module": "misc", "url": "https://example.invalid/b", "broken": "needs an  old\nPython"},
+  {"name": "zz-fine", "method": "pipx", "module": "misc", "url": "https://example.invalid/c"}
+]
+EOF
+    local -a git_batch=("zz-broken-git=https://example.invalid/a" "zz-other=https://example.invalid/d")
+    local -a pipx_batch=(zz-broken-pipx zz-fine)
+    run _drop_known_broken pipx_batch pipx
+    assert_output --partial "Skipping zz-broken-pipx — known broken upstream: needs an old Python (CYBERSEC_TRY_BROKEN=1"
+
+    _drop_known_broken git_batch git
+    _drop_known_broken pipx_batch pipx
+    [[ "${git_batch[*]}" == "zz-other=https://example.invalid/d" ]]
+    [[ "${pipx_batch[*]}" == "zz-fine" ]]
+    [[ "${KNOWN_BROKEN_SKIPPED[*]}" == "zz-broken-git zz-broken-pipx" ]]
+
+    local -a tried=(zz-broken-pipx zz-fine)
+    CYBERSEC_TRY_BROKEN=1 _drop_known_broken tried pipx
+    [[ "${tried[*]}" == "zz-broken-pipx zz-fine" ]]
+}
+
+@test "pipx_install gives a pinned tool its Python from PATH or a verified pipx fetch" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    export LOG_FILE="$TEST_TMPDIR/install.log"
+    mkdir -p "$TEST_TMPDIR/stubs"
+    printf '#!/bin/sh\n[ "$1" = list ] && exit 0\nprintf "%%s\\n" "$*" >> "%s/pipx-calls"\n' "$TEST_TMPDIR" \
+        > "$TEST_TMPDIR/stubs/pipx"
+    printf '#!/bin/sh\nexit 1\n' > "$TEST_TMPDIR/stubs/newer-python"
+    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/stubs/older-python"
+    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/stubs/python3.97"
+    chmod +x "$TEST_TMPDIR/stubs/"*
+    PATH="$TEST_TMPDIR/stubs:$PATH"
+    TOOL_PYTHON_VERSIONS=([zz-on-path]=3.97 [zz-fetched]=3.1 [zz-old-enough]=3.1)
+
+    PIPX_DEFAULT_PYTHON="$TEST_TMPDIR/stubs/newer-python" pipx_install zz-on-path
+    PIPX_DEFAULT_PYTHON="$TEST_TMPDIR/stubs/newer-python" pipx_install zz-fetched
+    PIPX_DEFAULT_PYTHON="$TEST_TMPDIR/stubs/older-python" pipx_install zz-old-enough
+
+    run cat "$TEST_TMPDIR/pipx-calls"
+    assert_line --index 0 "install --python $TEST_TMPDIR/stubs/python3.97 zz-on-path"
+    assert_line --index 1 "install --python 3.1 --fetch-missing-python zz-fetched"
+    assert_line --index 2 "install --python $TEST_TMPDIR/stubs/older-python zz-old-enough"
+}
+
+@test "a pinned git Python CLI gets its interpreter from PATH or from uv inside the clone" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    export PIPX_BIN_DIR="$TEST_TMPDIR/bin" LOG_FILE="$TEST_TMPDIR/install.log"
+    local repo="$TEST_TMPDIR/RsaCtfTool"
+    mkdir -p "$PIPX_BIN_DIR" "$repo" "$TEST_TMPDIR/stubs"
+    touch "$repo/pyproject.toml"
+    printf '#!/bin/sh\nexit 1\n' > "$TEST_TMPDIR/stubs/newer-python"
+    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/stubs/python3.97"
+    chmod +x "$TEST_TMPDIR/stubs/"*
+    PATH="$TEST_TMPDIR/stubs:$PATH"
+    export PIPX_DEFAULT_PYTHON="$TEST_TMPDIR/stubs/newer-python"
+    ensure_uv() { return 0; }
+    _builder_cmd() { printf '/stub/uv\n'; }
+    _as_builder() {
+        printf '%s\n' "$1" >> "$TEST_TMPDIR/builder-commands"
+        mkdir -p "$TEST_TMPDIR/RsaCtfTool/venv/bin"
+        printf '#!/bin/sh\n' > "$TEST_TMPDIR/RsaCtfTool/venv/bin/RsaCtfTool"
+        chmod +x "$TEST_TMPDIR/RsaCtfTool/venv/bin/RsaCtfTool"
+    }
+
+    TOOL_PYTHON_VERSIONS=([RsaCtfTool]=3.1)
+    _setup_git_managed_cli "$repo" RsaCtfTool
+    TOOL_PYTHON_VERSIONS=([RsaCtfTool]=3.97)
+    _setup_git_managed_cli "$repo" RsaCtfTool
+
+    run cat "$TEST_TMPDIR/builder-commands"
+    assert_line --index 0 --partial "&& UV_PYTHON_INSTALL_DIR=.python '/stub/uv' venv --clear --seed --python '3.1' venv && venv/bin/python -m pip install ."
+    assert_line --index 1 --partial "&& '$TEST_TMPDIR/stubs/python3.97' -m venv venv && venv/bin/python -m pip install ."
+}
+
 @test "strict checksum mode wins over an inherited FAST_MODE" {
     source_libs --installers debian apt
     make_test_tmpdir

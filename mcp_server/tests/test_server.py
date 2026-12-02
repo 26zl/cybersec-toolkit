@@ -263,9 +263,43 @@ class TestRepeatNotice:
         self._run(call)
         assert "repeat_notice" not in self._run(call, stdout="changed")
         # The other call has its own count, and the first one starts again from the new output.
-        assert "repeat_notice" not in self._run(["curl", "-s http://10.0.0.5/other", None])
+        assert "repeat_notice" not in self._run(["curl", "-s http://10.0.0.5/other", None], stdout="other")
         assert "repeat_notice" not in self._run(call, stdout="changed")
         assert "repeat_notice" in self._run(call, stdout="changed")
+
+    def test_same_output_with_changed_flags_carries_the_notice(self):
+        assert "repeat_notice" not in self._run(["curl", "-s http://10.0.0.5/token", None], stdout="warming up")
+        assert "repeat_notice" not in self._run(["curl", "-s http://10.0.0.5/token", None], stdout="other")
+        slow = ["curl", "-s --max-time 9 http://10.0.0.5/token", None]
+        assert "repeat_notice" not in self._run(slow, stdout="warming up")
+        third = self._run(["curl", "-s --retry 5 http://10.0.0.5/token", None], stdout="warming up")
+        assert "curl has returned this exact output 3 times in its last 4 calls" in third["repeat_notice"]
+        assert "other flags will not change the result" in third["repeat_notice"]
+
+    def test_varied_calls_are_counted_per_tool_and_host_and_skip_empty_output(self):
+        for tool in ("curl", "wget", "nc"):
+            assert "repeat_notice" not in self._run([tool, "-v x", None], stdout="same")
+        for host in ("a", "b", None):
+            assert "repeat_notice" not in self._run(["nmap", f"-p {host} 10.0.0.5", host], stdout="filtered")
+        for flags in ("-a", "-b", "-c"):
+            assert "repeat_notice" not in self._run(["grep", flags, None], stdout="", exit_code=1)
+
+    def test_varied_calls_age_out_of_the_window(self):
+        from mcp_server import server
+
+        self._run(["curl", "-a", None], stdout="same")
+        self._run(["curl", "-b", None], stdout="same")
+        for index in range(server._REPEAT_WINDOW - 1):
+            self._run(["curl", f"-{index}", None], stdout=f"out {index}")
+        assert "repeat_notice" not in self._run(["curl", "-z", None], stdout="same")
+
+    def test_pipelines_and_scripts_are_only_counted_as_exact_calls(self):
+        from mcp_server import server
+
+        for steps in ("a", "b", "c"):
+            result = {"exit_code": 0, "stdout": "same", "stderr": ""}
+            server._note_repeat("run_pipeline", [{"tool": "strings", "args": steps}], result)
+            assert "repeat_notice" not in result
 
     def test_tracking_is_bounded(self):
         from mcp_server import server
