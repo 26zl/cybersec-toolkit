@@ -3818,6 +3818,44 @@ class TestPolicyVariants:
         check_policy("wget", ["-qOexport.html", "http://127.0.0.1/"])
 
     @pytest.mark.parametrize(
+        "args",
+        [
+            ["-config", "x.config", "a.jpg"],
+            ["-CONFIG", "x.config", "a.jpg"],
+            ["-IF", 'system("id")', "a.jpg"],
+            ["-If2", "1", "a.jpg"],
+            ["-API", "Filter=1", "a.jpg"],
+            ["−api", "Filter=1", "a.jpg"],
+            ["-printFormat", "fmt.txt", "a.jpg"],
+            ["-p-", "fmt.txt", "a.jpg"],
+            ["−@", "args.txt"],
+            ["-GEOTAG", "track.gpx", "a.jpg"],
+            ["-FileName=/home/u/.config/autostart/x.desktop", "a.jpg"],
+            ["-System:FileName#=/home/u/.ssh/authorized_keys", "a.jpg"],
+            ["-directory=/home/u/.config/autostart", "a.jpg"],
+            ["-SymLink=/home/u/.bashrc", "a.jpg"],
+            ["−HardLink=/home/u/.profile", "a.jpg"],
+            ["-d", "/home/u/.bashrc", "-FileName<FileModifyDate", "a.jpg"],
+            ["-d", "/home/u/.bashrc", "-FileModifyDate>FileName", "a.jpg"],
+        ],
+    )
+    def test_exiftool_variants_blocked(self, offline, args) -> None:
+        _blocked("exiftool", args)
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["-P", "-Comment=x", "a.jpg"],
+            ["-FileName", "-Directory", "-s", "a.jpg"],
+            ["-Comment<FileName", "a.jpg"],
+            ["-TestName<FileModifyDate", "-d", "%Y/%m/%%f.%%e", "a.jpg"],
+            ["-w", "txt", "a.jpg"],
+        ],
+    )
+    def test_exiftool_benign_allowed(self, offline, args) -> None:
+        check_policy("exiftool", args)
+
+    @pytest.mark.parametrize(
         ("tool", "args"),
         [
             ("nikto", ["-config", "n.conf", "-h", "127.0.0.1"]),
@@ -3948,6 +3986,12 @@ class TestWriteGuardTools:
             ("exiftool", ["-w", "/home/u/.bashrc", "a.jpg"]),
             ("exiftool", ["-o", "/home/u/.bashrc", "a.jpg"]),
             ("exiftool", ["-textOut", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-out", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-O", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["−o", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-w!", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-tagOut+", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-efile!", "/home/u/.bashrc", "a.jpg"]),
             ("convert", ["a.png", "-write", "/home/u/.bashrc", "b.png"]),
             ("csvtool", ["-o", "/home/u/.bashrc", "cat", "x.csv"]),
             ("strace", ["-p", "1", "-o", "/home/u/.bashrc"]),

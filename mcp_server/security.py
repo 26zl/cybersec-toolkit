@@ -501,12 +501,22 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
         (re.compile(r"^-TT"), "zip: -TT unzip test command (command execution)"),
         (re.compile(r"^--unzip-command(?:$|=)"), "zip: --unzip-command (command execution)"),
     ],
+    # exiftool reads an option after "-" or U+2212 and ignores its case, except -p (-P preserves dates).
     "exiftool": [
-        (re.compile(r"^-if\d*$"), "exiftool: -if evaluates a Perl expression"),
-        (re.compile(r"^-p$"), "exiftool: -p print-format can evaluate expressions"),
-        (re.compile(r"^-api$"), "exiftool: -api can set Perl-evaluated options"),
-        (re.compile(r"^-@$"), "exiftool: -@ argfile bypasses argument validation"),
-        (re.compile(r"^-geotag$"), "exiftool: -geotag can run external helpers"),
+        (re.compile(r"^[-−](?i:if\d*)$"), "exiftool: -if evaluates a Perl expression"),
+        (re.compile(r"^[-−](?:p-?|(?i:printformat-?))$"), "exiftool: -p print-format can evaluate expressions"),
+        (re.compile(r"^[-−](?i:api)$"), "exiftool: -api can set Perl-evaluated options"),
+        (re.compile(r"^[-−]@$"), "exiftool: -@ argfile bypasses argument validation"),
+        (re.compile(r"^[-−](?i:geotag)$"), "exiftool: -geotag can run external helpers"),
+        (re.compile(r"^[-−](?i:config)$"), "exiftool: -config loads a Perl configuration file"),
+        (
+            re.compile(
+                r"^[-−]\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b[^<>=]*[<=]"
+                r"|^[-−][^>]*>\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b",
+                re.IGNORECASE,
+            ),
+            "exiftool: FileName, Directory, SymLink and HardLink move or link a file to any path",
+        ),
     ],
     "openssl": [
         # openssl reads options with one or two dashes and with "=value" attached.
@@ -3136,6 +3146,10 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
     if name == "exiftool":
         for dest in _flag_values(arg_list, short_flags=frozenset({"-w", "-W", "-o", "-textOut"})):
             _raise_sensitive_write(name, dest)
+        # The other spellings exiftool accepts for its output and error-list files.
+        for flag, dest in zip(arg_list, arg_list[1:]):
+            if re.fullmatch(r"[-−](?:o(?:ut)?|(?:w|textout|tagout)[!+]*|efile\d*!?)", flag, re.IGNORECASE):
+                _raise_sensitive_write(name, dest)
         return
 
     if name == "steghide":
