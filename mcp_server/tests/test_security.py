@@ -3786,10 +3786,25 @@ class TestPolicyVariants:
             ["--hsts-file", "/home/u/.bashrc", "http://127.0.0.1/"],
             ["--rejected-log=/home/u/.bashrc", "http://127.0.0.1/"],
             ["--warc-file=/home/u/.bashrc", "http://127.0.0.1/"],
+            ["-e", "input_file=urls.txt"],
+            ["-qe", "use_askpass=/tmp/x", "http://127.0.0.1/"],
+            ["-eOutput-Document=/home/u/.bashrc", "http://127.0.0.1/"],
+            ["--execute=post_file=/etc/passwd", "http://127.0.0.1/"],
+            ["--exec", "load_cookies=jar.txt", "http://127.0.0.1/"],
+            ["-e", "robots=off", "-e", "header=X: y", "http://127.0.0.1/"],
+            ["--config=/tmp/wgetrc", "http://127.0.0.1/"],
+            ["--config", "/tmp/wgetrc", "http://127.0.0.1/"],
+            ["--conf=/tmp/wgetrc", "http://127.0.0.1/"],
+            ["-e", "https_proxy=http://8.8.8.8:3128", "http://127.0.0.1/"],
         ],
     )
     def test_wget_variants_blocked(self, offline, args) -> None:
         _blocked("wget", args)
+
+    def test_wget_execute_with_external_targets_allowed(self, monkeypatch) -> None:
+        monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
+        _blocked("wget", ["-e", "output_document=/home/u/.bashrc", "http://127.0.0.1/"])
+        check_policy("wget", ["-e", "use_proxy=on", "-e", "https_proxy=http://127.0.0.1:8080", "https://a.test/"])
 
     def test_wget_benign_allowed(self, offline) -> None:
         check_policy("wget", ["-q", "-O", "page.html", "http://127.0.0.1/"])
@@ -3797,6 +3812,10 @@ class TestPolicyVariants:
         check_policy("wget", ["-Oindex.html", "http://127.0.0.1/"])
         check_policy("wget", ["-qOfile.bin", "http://127.0.0.1/"])
         check_policy("wget", ["-Psite", "-ai.log", "http://127.0.0.1/"])
+        check_policy("wget", ["-e", "robots=off", "-r", "http://127.0.0.1/"])
+        check_policy("wget", ["--execute=Use-Proxy = off", "http://127.0.0.1/"])
+        # An attached output name holding an "e" is not -e.
+        check_policy("wget", ["-qOexport.html", "http://127.0.0.1/"])
 
     @pytest.mark.parametrize(
         ("tool", "args"),

@@ -2421,8 +2421,13 @@ def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> 
         raise ValueError("Blocked by policy: curl: config file flag bypasses target validation")
 
 
+# Startup-file commands -e/--execute may run; any other one (output_document, input_file,
+# use_askpass, ...) would bypass the checks on the matching command-line option.
+_WGET_EXECUTE_ALLOWED = frozenset({"robots", "useproxy", "httpproxy", "httpsproxy", "ftpproxy", "noproxy"})
+
+
 def _check_wget_policy(arg_list: list[str]) -> None:
-    """Block wget's ``-i`` URL list inside an option bundle (``-qi urls.txt``)."""
+    """Block wget's ``-i`` URL list inside a bundle, ``--config`` and unchecked ``-e`` commands."""
     if _getopt_values(
         arg_list,
         shorts="i",
@@ -2430,6 +2435,21 @@ def _check_wget_policy(arg_list: list[str]) -> None:
         value_shorts=_WGET_ALL_VALUE_SHORTS.replace("i", ""),
     ):
         raise ValueError("Blocked by policy: wget: URL list from file bypasses target validation")
+    if _getopt_values(arg_list, shorts="", longs=frozenset({"--config"})):
+        raise ValueError("Blocked by policy: wget: --config startup file bypasses flag and target validation")
+    for command in _getopt_values(
+        arg_list,
+        shorts="e",
+        longs=frozenset({"--execute"}),
+        value_shorts=_WGET_ALL_VALUE_SHORTS.replace("e", ""),
+    ):
+        # wget matches command names ignoring case, "-" and "_".
+        match = re.fullmatch(r"\s*([\w-]+)\s*=\s*\S*\s*", command)
+        if not match or re.sub(r"[-_]", "", match.group(1)).lower() not in _WGET_EXECUTE_ALLOWED:
+            raise ValueError(
+                "Blocked by policy: wget: -e/--execute runs a startup-file command the policy does not "
+                "check; only robots and proxy settings are allowed"
+            )
 
 
 def _check_nc_policy(arg_list: list[str]) -> None:
