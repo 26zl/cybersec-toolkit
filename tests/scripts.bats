@@ -1198,6 +1198,36 @@ EOF
     [[ -x "$TEST_TMPDIR/prefix/bin/kwprocessor" ]]
 }
 
+@test "update moves only a Steampipe older than the pin, and only to the pinned release" {
+    _lifecycle_fixture
+    local pin
+    local -a skip=(--skip-system --skip-pipx --skip-go --skip-git --skip-gems \
+        --skip-cargo --skip-binary --skip-docker)
+    pin=$(sed -n 's/^CLOUD_STEAMPIPE_VERSION="\(.*\)"$/\1/p' "$PROJECT_ROOT/modules/cloud.sh")
+    printf '#!/bin/sh\necho "curl $*" >> "%s/calls.log"\nexit 22\n' "$TEST_TMPDIR" > "$LC_STUBS/curl"
+    printf '#!/bin/sh\necho "Steampipe v0.1.0"\n' > "$LC_STUBS/steampipe"
+    chmod +x "$LC_STUBS/curl" "$LC_STUBS/steampipe"
+    printf 'steampipe|special|latest|2026-01-01 00:00:00\n' >> "$LC_REPO/.versions"
+
+    _run_lifecycle update.sh "${skip[@]}"
+    assert_failure
+    assert_output --partial "Updating Steampipe to $pin"
+    assert_output --partial "Steampipe update failed"
+    grep -qE "^curl .*https://github\.com/turbot/steampipe/releases/download/$pin/steampipe_linux_" "$TEST_TMPDIR/calls.log"
+
+    : > "$TEST_TMPDIR/calls.log"
+    printf '#!/bin/sh\necho "Steampipe v99.0.0"\n' > "$LC_STUBS/steampipe"
+    _run_lifecycle update.sh "${skip[@]}"
+    assert_success
+    assert_output --partial "Steampipe v99.0.0 is at or past the pinned $pin"
+
+    printf '#!/bin/sh\necho "Steampipe cannot be run as the root user." >&2\nexit 1\n' > "$LC_STUBS/steampipe"
+    _run_lifecycle update.sh "${skip[@]}"
+    assert_success
+    assert_output --partial "Skipping Steampipe update"
+    [[ "$(grep -c '^curl ' "$TEST_TMPDIR/calls.log")" == 0 ]]
+}
+
 # _registry_clone NAME FILE — a clone of a synthetic upstream under a registry Git name,
 # with one upstream commit the clone has not pulled yet.
 _registry_clone() {

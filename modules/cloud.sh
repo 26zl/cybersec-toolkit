@@ -30,37 +30,49 @@ CLOUD_GIT=(
 CLOUD_GO_BINS=(cloudfox cloudlist s3scanner stratus)
 CLOUD_GIT_NAMES=(CloudBrute enumerate-iam GCPBucketBrute cloud_enum PurplePanda cloudmapper)
 
+# Steampipe release archive per SYS_ARCH; the hashes are the GitHub digests, also in the release's checksums.txt.
+CLOUD_STEAMPIPE_VERSION="v2.5.3"
+declare -gA CLOUD_STEAMPIPE_SHA256=(
+    [amd64]=7c990eab6dae6aec2b638bb8787fe0c5d1b8c7aa51a3363657137f62e1ed73a4
+    [arm64]=02fd4789417e1ea1e7c36f39871d46812001ddb428a454659598b6260009ef54
+)
+
+# _install_steampipe — install the pinned Steampipe release into $PIPX_BIN_DIR, verified before extraction.
+_install_steampipe() {
+    local arch="${SYS_ARCH:-unknown}" sha dir rc=1
+    sha="${CLOUD_STEAMPIPE_SHA256[$arch]:-}"
+    if [[ -z "$sha" ]]; then
+        log_warn "No Steampipe release for $arch"
+        return 1
+    fi
+    dir=$(mktemp -d); _register_cleanup "$dir"
+    if _download_pinned "https://github.com/turbot/steampipe/releases/download/${CLOUD_STEAMPIPE_VERSION}/steampipe_linux_${arch}.tar.gz" \
+                "$sha" "$dir/steampipe.tar.gz" \
+            && tar --no-same-owner --no-same-permissions -xzf "$dir/steampipe.tar.gz" -C "$dir" steampipe 2>>"$LOG_FILE" \
+            && _install_staged_bin "$dir/steampipe" "$PIPX_BIN_DIR/steampipe"; then
+        rc=0
+    fi
+    rm -rf "$dir"
+    return "$rc"
+}
+
 install_module_cloud() {
     [[ ${#CLOUD_PACKAGES[@]} -gt 0 ]] && install_apt_batch "Cloud - Packages" "${CLOUD_PACKAGES[@]}"
     install_pipx_batch "Cloud - Python" "${CLOUD_PIPX[@]}"
     install_go_batch "Cloud - Go" "${CLOUD_GO[@]}"
     install_git_batch "Cloud - Git" "${CLOUD_GIT[@]}"
 
-    # Steampipe ships only an unsigned install script (run as root); strict mode
-    # (--production/--require-checksums) refuses it rather than run it unverified.
     if [[ "${REQUIRE_CHECKSUMS:-false}" == "true" ]] && [[ "$PKG_MANAGER" != "pkg" ]] && ! command_exists steampipe; then
-        log_warn "Strict mode: skipping Steampipe — its installer is an unsigned script"
+        log_warn "Strict mode: skipping Steampipe — install it yourself or run without --production/--require-checksums"
     elif [[ "${SKIP_SOURCE:-false}" != "true" ]] && [[ "$PKG_MANAGER" != "pkg" ]] && ! command_exists steampipe; then
-        log_info "Installing Steampipe..."
-        local _sp_installer
-        _sp_installer=$(mktemp); _register_cleanup "$_sp_installer"
-        if curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -fsSL "https://raw.githubusercontent.com/turbot/steampipe/v2.4.4/scripts/install.sh" -o "$_sp_installer" 2>>"$LOG_FILE" \
-                && _validate_curl_pipe "$_sp_installer" 'steampipe' 'install'; then
-            _start_spinner "Installing Steampipe..."
-            if bash "$_sp_installer" >> "$LOG_FILE" 2>&1; then
-                _stop_spinner
-                log_success "Steampipe installed"
-                track_version "steampipe" "special" "latest"
-            else
-                _stop_spinner
-                log_error "Steampipe install failed"
-                TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
-            fi
+        log_info "Installing Steampipe ${CLOUD_STEAMPIPE_VERSION}..."
+        if _install_steampipe; then
+            log_success "Steampipe installed"
+            track_version "steampipe" "special" "$CLOUD_STEAMPIPE_VERSION"
         else
-            log_error "Steampipe installer download or content verification failed"
+            log_error "Steampipe download, checksum verification or install failed"
             TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
         fi
-        rm -f "$_sp_installer"
     elif command_exists steampipe; then
         log_success "Steampipe already installed"
         _track_already_present "steampipe" "special"
