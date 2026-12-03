@@ -841,6 +841,8 @@ http://internal.server/admin
 
 ```bash
 # Create malicious image with DjVu exploit
+# run_tool blocks -config: exiftool runs the config file as Perl. Ask the operator
+# for an approved script via run_script (needs CYBERSEC_MCP_ALLOW_SCRIPTS=1)
 exiftool -config exploit.config '-HasselbladExif<=exploit.jpg' malicious.jpg
 ```
 
