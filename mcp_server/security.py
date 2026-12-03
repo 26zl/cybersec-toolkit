@@ -3166,9 +3166,15 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
     if name == "exiftool":
         for dest in _flag_values(arg_list, short_flags=frozenset({"-w", "-W", "-o", "-textOut"})):
             _raise_sensitive_write(name, dest)
-        # The other spellings exiftool accepts for its output and error-list files.
+        # Every spelling exiftool accepts for its output and error-list files.
         for flag, dest in zip(arg_list, arg_list[1:]):
             if re.fullmatch(r"[-\u2212](?:o(?:ut)?|(?:w|textout|tagout)[!+]*|efile\d*!?)", flag, re.IGNORECASE):
+                # Format codes such as %d take the directory and name from each source file.
+                if "%" in dest:
+                    raise ValueError(
+                        "Blocked by policy: exiftool: % format codes in an output name resolve against the "
+                        "source files, outside the checked path; name the output file directly"
+                    )
                 _raise_sensitive_write(name, dest)
         return
 

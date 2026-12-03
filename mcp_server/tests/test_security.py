@@ -3851,6 +3851,7 @@ class TestPolicyVariants:
             ["-Comment<FileName", "a.jpg"],
             ["-TestName<FileModifyDate", "-d", "%Y/%m/%%f.%%e", "a.jpg"],
             ["-w", "txt", "a.jpg"],
+            ["-objectname=50%", "-w", "txt", "a.jpg"],
         ],
     )
     def test_exiftool_benign_allowed(self, offline, args) -> None:
@@ -4024,6 +4025,15 @@ class TestWriteGuardTools:
             ("exiftool", ["-w!", "/home/u/.bashrc", "a.jpg"]),
             ("exiftool", ["-tagOut+", "/home/u/.bashrc", "a.jpg"]),
             ("exiftool", ["-efile!", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-b", "-Comment", "-w!", "%d.bashrc", "/home/u/payload.jpg"]),
+            ("exiftool", ["-w", "%d%f.txt", "a.jpg"]),
+            ("exiftool", ["-textOut", "%d.x", "a.jpg"]),
+            ("exiftool", ["-o", "%d.bashrc", "a.jpg"]),
+            ("exiftool", ["-O", "%d%f.jpg", "a.jpg"]),
+            ("exiftool", ["-W", "%d%f_%t.%s", "a.jpg"]),
+            ("exiftool", ["-W!", "%d.bashrc", "a.jpg"]),
+            ("exiftool", ["-tagOut", "%d%t.txt", "a.jpg"]),
+            ("exiftool", ["-efile", "%d.bashrc", "a.jpg"]),
             ("convert", ["a.png", "-write", "/home/u/.bashrc", "b.png"]),
             ("csvtool", ["-o", "/home/u/.bashrc", "cat", "x.csv"]),
             ("strace", ["-p", "1", "-o", "/home/u/.bashrc"]),
