@@ -509,16 +509,16 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
     ],
     # exiftool reads an option after "-" or U+2212 and ignores its case, except -p (-P preserves dates).
     "exiftool": [
-        (re.compile(r"^[-−](?i:if\d*)$"), "exiftool: -if evaluates a Perl expression"),
-        (re.compile(r"^[-−](?:p-?|(?i:printformat-?))$"), "exiftool: -p print-format can evaluate expressions"),
-        (re.compile(r"^[-−](?i:api)$"), "exiftool: -api can set Perl-evaluated options"),
-        (re.compile(r"^[-−]@$"), "exiftool: -@ argfile bypasses argument validation"),
-        (re.compile(r"^[-−](?i:geotag)$"), "exiftool: -geotag can run external helpers"),
-        (re.compile(r"^[-−](?i:config)$"), "exiftool: -config loads a Perl configuration file"),
+        (re.compile(r"^[-\u2212](?i:if\d*)$"), "exiftool: -if evaluates a Perl expression"),
+        (re.compile(r"^[-\u2212](?:p-?|(?i:printformat-?))$"), "exiftool: -p print-format can evaluate expressions"),
+        (re.compile(r"^[-\u2212](?i:api)$"), "exiftool: -api can set Perl-evaluated options"),
+        (re.compile(r"^[-\u2212]@$"), "exiftool: -@ argfile bypasses argument validation"),
+        (re.compile(r"^[-\u2212](?i:geotag)$"), "exiftool: -geotag can run external helpers"),
+        (re.compile(r"^[-\u2212](?i:config)$"), "exiftool: -config loads a Perl configuration file"),
         (
             re.compile(
-                r"^[-−]\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b[^<>=]*[<=]"
-                r"|^[-−][^>]*>\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b",
+                r"^[-\u2212]\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b[^<>=]*[<=]"
+                r"|^[-\u2212][^>]*>\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b",
                 re.IGNORECASE,
             ),
             "exiftool: FileName, Directory, SymLink and HardLink move or link a file to any path",
@@ -3155,7 +3155,7 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
             _raise_sensitive_write(name, dest)
         # The other spellings exiftool accepts for its output and error-list files.
         for flag, dest in zip(arg_list, arg_list[1:]):
-            if re.fullmatch(r"[-−](?:o(?:ut)?|(?:w|textout|tagout)[!+]*|efile\d*!?)", flag, re.IGNORECASE):
+            if re.fullmatch(r"[-\u2212](?:o(?:ut)?|(?:w|textout|tagout)[!+]*|efile\d*!?)", flag, re.IGNORECASE):
                 _raise_sensitive_write(name, dest)
         return
 
