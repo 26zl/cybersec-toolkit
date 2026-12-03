@@ -524,6 +524,9 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
             "exiftool: FileName, Directory, SymLink and HardLink move or link a file to any path",
         ),
     ],
+    "csvtool": [
+        (re.compile(r"^call$"), "csvtool: call runs a shell command for every row (command execution)"),
+    ],
     "openssl": [
         # openssl reads options with one or two dashes and with "=value" attached.
         (re.compile(r"^(?:engine|fipsinstall)$"), "openssl: engine and fipsinstall load an arbitrary shared object"),
@@ -2469,6 +2472,12 @@ def _check_wget_policy(arg_list: list[str]) -> None:
             )
 
 
+def _check_dig_policy(arg_list: list[str]) -> None:
+    """Block dig's ``-f`` batch file in any spelling (``-f FILE``, ``-fFILE``, ``-rf FILE``)."""
+    if _getopt_values(arg_list, shorts="f", longs=frozenset(), value_shorts="bckpqtxy"):
+        raise ValueError("Blocked by policy: dig: query batch file bypasses target validation")
+
+
 def _check_nc_policy(arg_list: list[str]) -> None:
     """Reject -e/-c in any short-option bundle of nc/ncat/netcat (``-nve``, ``-e/bin/sh``).
 
@@ -4210,6 +4219,7 @@ _ARGUMENT_POLICIES: dict[str, Callable[[list[str]], None]] = {
     "tar": _check_tar_policy,
     "zip": _check_zip_policy,
     "wget": _check_wget_policy,
+    "dig": _check_dig_policy,
     "nc": _check_nc_policy,
     "ncat": _check_nc_policy,
     "netcat": _check_nc_policy,

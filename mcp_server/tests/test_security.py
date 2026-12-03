@@ -3877,10 +3877,18 @@ class TestPolicyVariants:
             ("httpx", ["-rr", "req.txt"]),
             ("httpx", ["-config", "c.yaml"]),
             ("arjun", ["--urls", "urls.txt"]),
+            ("dig", ["-f", "/tmp/queries"]),
+            ("dig", ["-f/tmp/queries"]),
+            ("dig", ["-4uf/tmp/queries"]),
+            ("dig", ["-f", "-"]),
         ],
     )
     def test_target_source_flags_blocked(self, offline, tool, args) -> None:
         _blocked(tool, args)
+
+    def test_dig_values_holding_f_allowed(self, offline) -> None:
+        check_policy("dig", ["@10.0.0.1", "-p", "5353", "-t", "TXT", "-qfoo", "+short"])
+        check_policy("dig", ["-x", "10.0.0.1"])
 
     @pytest.mark.parametrize(
         "args",
@@ -3947,6 +3955,7 @@ class TestPolicyVariants:
             ("gpg", ["--options", "/tmp/gpg.conf", "--card-status"]),
             ("gpg", ["--opti=/tmp/gpg.conf", "--card-status"]),
             ("gpg", ["--keyserver=hkps://keys.example", "--list-keys"]),
+            ("csvtool", ["call", "id >/tmp/out;true", "/tmp/rows"]),
         ],
     )
     def test_exec_and_library_loading_options_blocked(self, offline, tool, args) -> None:
@@ -3967,6 +3976,7 @@ class TestPolicyVariants:
             ("gpg", ["--homedir", "/tmp/k", "--import", "key.asc"]),
             ("gpg", ["--armor", "--output", "pub.asc", "--export"]),
             ("gpg", ["--decrypt", "file.gpg"]),
+            ("csvtool", ["-t", "TAB", "col", "1-2", "/tmp/rows"]),
         ],
     )
     def test_benign_utility_use_allowed(self, offline, tool, args) -> None:
