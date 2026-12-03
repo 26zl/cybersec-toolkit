@@ -156,6 +156,25 @@ _validate_curl_pipe() {
     return 0
 }
 
+# _download_pinned — download a file and keep it only when its SHA-256 matches the pinned value.
+# Usage: _download_pinned "$url" "$sha256" "$file"
+_download_pinned() {
+    local url="$1" expected="$2" file="$3" actual
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --connect-timeout 30 --speed-limit 1024 --speed-time 30 \
+            "$url" -o "$file" 2>>"$LOG_FILE"; then
+        log_warn "Download failed: $url"
+        rm -f "$file"
+        return 1
+    fi
+    actual=$(sha256sum "$file" | awk '{print $1}')
+    if [[ "$actual" != "$expected" ]]; then
+        log_error "Checksum MISMATCH for $url (expected: ${expected:0:16}…, got: ${actual:0:16}…)"
+        rm -f "$file"
+        return 1
+    fi
+}
+
 # ensure_go — install modern Go from go.dev when the system package is too old.
 # Many security tools (projectdiscovery, etc.) require Go >= 1.21.
 # Ubuntu 22.04 ships Go 1.18, Debian 12 ships Go 1.19 — both too old.
@@ -435,7 +454,7 @@ ensure_cargo() {
 
 # ensure_cargo_binstall — install cargo-binstall for fast pre-compiled binary downloads.
 # Downloads pre-compiled binaries instead of compiling from source (~3s vs ~20s per crate).
-# Uses the official bootstrap script (same pattern as rustup above).
+# Installs a pinned release archive after checking its SHA-256.
 ensure_cargo_binstall() {
     if command_exists cargo-binstall; then
         log_debug "cargo-binstall already available"
@@ -447,28 +466,42 @@ ensure_cargo_binstall() {
         return 1
     fi
 
-    # curl-pipe install — respect --skip-source
+    # Third-party bootstrap — respect --skip-source
     if [[ "${SKIP_SOURCE:-false}" == "true" ]]; then
         log_debug "Skipping cargo-binstall (--skip-source)"
         return 1
     fi
 
     _strict_refuses_root_bootstrap "cargo-binstall" && return 1
-    log_info "Installing cargo-binstall for faster Rust tool downloads..."
 
-    local _binstall_tmp
-    _binstall_tmp=$(mktemp); _register_cleanup "$_binstall_tmp"
-    # Pinned to a release tag (like the Steampipe script), not the moving main
-    # branch; bump it deliberately.
-    if curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -sSf \
-            https://raw.githubusercontent.com/cargo-bins/cargo-binstall/v1.25.2/install-from-binstall-release.sh \
-            -o "$_binstall_tmp" 2>>"$LOG_FILE" \
-            && _validate_curl_pipe "$_binstall_tmp" 'cargo-binstall' 'install' 'github.com' \
-            && chmod +r "$_binstall_tmp" \
-            && _as_builder "bash '$(_escape_single_quoted "$_binstall_tmp")'" >> "$LOG_FILE" 2>&1; then
+    # "<musl target>|<SHA-256>" per SYS_ARCH; the hashes are the release assets' GitHub digests.
+    local _binstall_version="v1.29.0"
+    local -A _binstall_assets=(
+        [amd64]="x86_64-unknown-linux-musl|c8e8f2b51819b8b58603d38419898a610b9e571182a3344afe5e728004c62609"
+        [arm64]="aarch64-unknown-linux-musl|0c68315ba8b896fdcade22d1b570466a5c0f042bf16f7ca7f45a1cec6b47157f"
+        [armv7]="armv7-unknown-linux-musleabihf|83197d7c162f40b70324595c9bd557b71bbe000e0ac91804aaae80f989c0687d"
+        [riscv64]="riscv64gc-unknown-linux-musl|9a5ca755a867b6d727587d5a6aab90dc0a20e0294ce19cc711d2ad0013b02bba"
+    )
+    local _binstall_arch="${SYS_ARCH:-unknown}"
+    local _binstall_asset="${_binstall_assets[$_binstall_arch]:-}"
+    if [[ -z "$_binstall_asset" ]]; then
+        log_warn "No cargo-binstall release for $_binstall_arch — will compile from source instead"
+        return 1
+    fi
+    log_info "Installing cargo-binstall ${_binstall_version} for faster Rust tool downloads..."
+
+    local _binstall_dir
+    _binstall_dir=$(mktemp -d); _register_cleanup "$_binstall_dir"
+    # --self-install copies the binary into the builder's ~/.cargo/bin and records it with cargo.
+    if _download_pinned "https://github.com/cargo-bins/cargo-binstall/releases/download/${_binstall_version}/cargo-binstall-${_binstall_asset%%|*}.tgz" \
+                "${_binstall_asset#*|}" "$_binstall_dir/cargo-binstall.tgz" \
+            && tar --no-same-owner --no-same-permissions -xzf "$_binstall_dir/cargo-binstall.tgz" \
+                -C "$_binstall_dir" cargo-binstall 2>>"$LOG_FILE" \
+            && chmod 755 "$_binstall_dir" "$_binstall_dir/cargo-binstall" \
+            && _as_builder "'$(_escape_single_quoted "$_binstall_dir")/cargo-binstall' --self-install" >> "$LOG_FILE" 2>&1; then
         _path_append "$(_builder_home)/.cargo/bin"
     fi
-    rm -f "$_binstall_tmp"
+    rm -rf "$_binstall_dir"
 
     if command_exists cargo-binstall; then
         log_success "cargo-binstall installed"
@@ -493,12 +526,16 @@ ensure_uv() {
     fi
     _strict_refuses_root_bootstrap "uv" && return 1
 
-    log_info "Installing uv (astral.sh) for $(_builder_home | xargs basename)..."
+    # Keep in step with the Dockerfiles' uv image; the hash is uv-installer.sh's GitHub release digest.
+    local _uv_version="0.13.10"
+    local _uv_installer_sha256="51781aafe6950cc659f79873e1bdca55fbb9da6e0ef650bf98093a0f0aaaf453"
+    log_info "Installing uv ${_uv_version} (astral.sh) for $(_builder_home | xargs basename)..."
 
     local _uv_tmp
     _uv_tmp=$(mktemp); _register_cleanup "$_uv_tmp"
-    if curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -sSf https://astral.sh/uv/install.sh -o "$_uv_tmp" 2>>"$LOG_FILE" \
-            && _validate_curl_pipe "$_uv_tmp" 'uv' 'astral' 'install' \
+    # The versioned installer checks the uv archive it fetches against SHA-256 values built into it.
+    if _download_pinned "https://github.com/astral-sh/uv/releases/download/${_uv_version}/uv-installer.sh" \
+                "$_uv_installer_sha256" "$_uv_tmp" \
             && chmod +r "$_uv_tmp" \
             && _as_builder "sh '$(_escape_single_quoted "$_uv_tmp")'" >> "$LOG_FILE" 2>&1; then
         # Add the invoking user's bin dir to PATH so the rest of the install
@@ -643,14 +680,24 @@ ensure_node() {
     # On apt-based systems, use NodeSource for modern Node.js. Its setup script is
     # unsigned and runs as root, so strict mode (--production/--require-checksums)
     # uses the distro's signed package below instead.
+    # setup_<major>.x as of a fixed nodesource/distributions commit; NodeSource publishes no
+    # checksums, so the hashes are of the files at that commit.
+    local _ns_commit="42da07fa46a3e9649f47416743a5563f9f19028f"
+    local -A _ns_setup_sha256=(
+        [22]=575583bbac2fccc0b5edd0dbc03e222d9f9dc8d724da996d22754d6411104fd1
+        [24]=6e3d580f5bd7ccf2aa1e8df8d35c60d78e873c3ff8beb282c9bebd914904ad72
+        [26]=4b735bb6ffba89e2965fa4219ec24c598b19d7ca63796ff6afaa324583333384
+    )
     if [[ "$PKG_MANAGER" == "apt" && "${REQUIRE_CHECKSUMS:-false}" == "true" ]]; then
         log_warn "Strict mode: skipping NodeSource's unsigned setup script — installing the distro's nodejs/npm (may be older)"
+    elif [[ "$PKG_MANAGER" == "apt" && -z "${_ns_setup_sha256[$NODE_MIN_VERSION]:-}" ]]; then
+        log_warn "No pinned NodeSource setup script for Node.js ${NODE_MIN_VERSION}.x — installing the distro's nodejs/npm (may be older)"
     elif [[ "$PKG_MANAGER" == "apt" ]]; then
         log_info "Installing Node.js ${NODE_MIN_VERSION}.x LTS from NodeSource..."
         local _ns_tmp
         _ns_tmp=$(mktemp); _register_cleanup "$_ns_tmp"
-        if curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -fsSL "https://deb.nodesource.com/setup_${NODE_MIN_VERSION}.x" -o "$_ns_tmp" 2>>"$LOG_FILE" \
-                && _validate_curl_pipe "$_ns_tmp" 'nodesource' 'nodejs' 'apt'; then
+        if _download_pinned "https://raw.githubusercontent.com/nodesource/distributions/${_ns_commit}/scripts/deb/setup_${NODE_MIN_VERSION}.x" \
+                "${_ns_setup_sha256[$NODE_MIN_VERSION]}" "$_ns_tmp"; then
             if bash "$_ns_tmp" >> "$LOG_FILE" 2>&1; then
                 pkg_install nodejs >> "$LOG_FILE" 2>&1 || true
             fi

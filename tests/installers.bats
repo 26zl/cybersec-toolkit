@@ -505,6 +505,109 @@ EOF
     assert_output --partial "missing expected keyword"
 }
 
+# Pinned bootstrap downloads (_download_pinned and the ensure_* callers)
+
+# Stubs curl: every download is a copy of $PINNED_PAYLOAD, a script that leaves a marker
+# when run, and every URL is logged. _as_builder only logs what it would run.
+_pinned_fixture() {
+    source_libs --installers debian apt
+    source "$PROJECT_ROOT/lib/shared.sh"
+    make_test_tmpdir
+    SYS_ARCH=amd64
+    PINNED_PAYLOAD="$TEST_TMPDIR/payload"
+    printf '#!/bin/sh\ntouch "%s/ran"\n' "$TEST_TMPDIR" > "$PINNED_PAYLOAD"
+    curl() {
+        local out="" url=""
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                -o) out="$2"; shift ;;
+                http*) url="$1" ;;
+            esac
+            shift
+        done
+        printf '%s\n' "$url" >> "$TEST_TMPDIR/urls"
+        cp "$PINNED_PAYLOAD" "$out"
+    }
+    _as_builder() { printf '%s\n' "$1" >> "$TEST_TMPDIR/builder"; }
+}
+
+@test "_download_pinned keeps only a download that matches the pinned SHA-256" {
+    _pinned_fixture
+    local sha
+    sha=$(sha256sum "$PINNED_PAYLOAD" | awk '{print $1}')
+
+    run _download_pinned "https://example.invalid/tool" "$sha" "$TEST_TMPDIR/out"
+    assert_success
+    cmp -s "$PINNED_PAYLOAD" "$TEST_TMPDIR/out"
+
+    run _download_pinned "https://example.invalid/tool" "${sha//?/0}" "$TEST_TMPDIR/out"
+    assert_failure
+    assert_output --partial "Checksum MISMATCH"
+    [[ ! -e "$TEST_TMPDIR/out" ]]
+}
+
+@test "ensure_uv never runs a uv installer that does not match its pin" {
+    _pinned_fixture
+    command_exists() { [[ "$1" != uv ]] && command -v "$1" > /dev/null 2>&1; }
+
+    run ensure_uv
+    assert_failure
+    assert_output --partial "Checksum MISMATCH"
+    grep -qE '^https://github\.com/astral-sh/uv/releases/download/[0-9]+\.[0-9]+\.[0-9]+/uv-installer\.sh$' "$TEST_TMPDIR/urls"
+    [[ ! -e "$TEST_TMPDIR/builder" && ! -e "$TEST_TMPDIR/ran" ]]
+}
+
+@test "ensure_cargo_binstall extracts and runs nothing that does not match its pin" {
+    _pinned_fixture
+    command_exists() { [[ "$1" == cargo ]]; }
+    tar() { printf 'tar %s\n' "$*" >> "$TEST_TMPDIR/tar"; command tar "$@"; }
+
+    run ensure_cargo_binstall
+    assert_failure
+    assert_output --partial "Checksum MISMATCH"
+    grep -qE '^https://github\.com/cargo-bins/cargo-binstall/releases/download/v[0-9.]+/cargo-binstall-x86_64-unknown-linux-musl\.tgz$' "$TEST_TMPDIR/urls"
+    [[ ! -e "$TEST_TMPDIR/tar" && ! -e "$TEST_TMPDIR/builder" ]]
+
+    rm -f "$TEST_TMPDIR/urls"
+    SYS_ARCH=s390x run ensure_cargo_binstall
+    assert_failure
+    assert_output --partial "No cargo-binstall release for s390x"
+    [[ ! -e "$TEST_TMPDIR/urls" ]]
+}
+
+@test "ensure_cargo_binstall self-installs the verified binary as the invoking user" {
+    _pinned_fixture
+    mkdir -p "$TEST_TMPDIR/release"
+    printf '#!/bin/sh\necho "$0 $*" > "%s/self-installed"\n' "$TEST_TMPDIR" > "$TEST_TMPDIR/release/cargo-binstall"
+    tar -czf "$TEST_TMPDIR/cargo-binstall.tgz" -C "$TEST_TMPDIR/release" cargo-binstall
+    _download_pinned() { printf '%s %s\n' "$1" "$2" >> "$TEST_TMPDIR/pinned"; cp "$TEST_TMPDIR/cargo-binstall.tgz" "$3"; }
+    _as_builder() { bash -c "$1"; }
+    command_exists() { [[ "$1" == cargo || ( "$1" == cargo-binstall && -e "$TEST_TMPDIR/self-installed" ) ]]; }
+
+    run ensure_cargo_binstall
+    assert_success
+    grep -q '/cargo-binstall --self-install$' "$TEST_TMPDIR/self-installed"
+    grep -qE '\.tgz [0-9a-f]{64}$' "$TEST_TMPDIR/pinned"
+}
+
+@test "ensure_node uses the distro's Node.js when NodeSource's script is unpinned or does not match" {
+    _pinned_fixture
+    command_exists() { return 1; }
+    pkg_install() { printf 'pkg_install %s\n' "$*" >> "$TEST_TMPDIR/pkg"; }
+
+    run ensure_node
+    assert_failure
+    assert_output --partial "Checksum MISMATCH"
+    grep -qE '^https://raw\.githubusercontent\.com/nodesource/distributions/[0-9a-f]{40}/scripts/deb/setup_22\.x$' "$TEST_TMPDIR/urls"
+    [[ ! -e "$TEST_TMPDIR/ran" ]]
+    grep -qx 'pkg_install nodejs' "$TEST_TMPDIR/pkg"
+
+    rm -f "$TEST_TMPDIR/urls"
+    NODE_MIN_VERSION=21 run ensure_node
+    assert_output --partial "No pinned NodeSource setup script for Node.js 21.x"
+    [[ ! -e "$TEST_TMPDIR/urls" ]]
+}
+
 # Go SDK bootstrap (ensure_go)
 
 _fake_go_sdk() {

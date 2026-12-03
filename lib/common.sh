@@ -1025,13 +1025,13 @@ check_root() {
     fi
 }
 
-# _strict_refuses_root_bootstrap — in strict mode (--production/--require-checksums), an
-# unsigned curl-pipe bootstrap must not run when _as_builder would run it as root.
+# _strict_refuses_root_bootstrap — in strict mode (--production/--require-checksums), a
+# bootstrap installer without a verified signature must not run when _as_builder would run it as root.
 _strict_refuses_root_bootstrap() {
     [[ "${REQUIRE_CHECKSUMS:-false}" == "true" ]] || return 1
     [[ "$PKG_MANAGER" != "pkg" ]] || return 1
     [[ -z "${SUDO_USER:-}" || "${SUDO_USER:-}" == "root" ]] || return 1
-    log_warn "Skipping $1 in strict mode: its installer script is unsigned and would run as root (run via sudo from a normal user, or install $1 yourself)"
+    log_warn "Skipping $1 in strict mode: its installer has no verified signature and would run as root (run via sudo from a normal user, or install $1 yourself)"
     return 0
 }
 
