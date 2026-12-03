@@ -342,6 +342,14 @@ _R2_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?:^|[\s;])\.\s"), "radare2: . source/interpret command"),
 ]
 
+# ImageMagick entry points share one reader: an MSL script can read and write any file,
+# -script runs a command file, and @FILE takes the remaining arguments from a file.
+_IMAGEMAGICK_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"msl:", re.IGNORECASE), "imagemagick: the msl: coder runs a Magick Scripting Language file"),
+    (re.compile(r"^(?:--?|\+)script$", re.IGNORECASE), "imagemagick: -script runs a command file"),
+    (re.compile(r"^@"), "imagemagick: @FILE reads arguments the policy does not check"),
+]
+
 
 def _masscan_option(name: str) -> re.Pattern[str]:
     sep = "[-._]*"
@@ -463,6 +471,9 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
     ],
     "radare2": _R2_BLOCKED_FLAGS,
     "r2": _R2_BLOCKED_FLAGS,
+    "convert": _IMAGEMAGICK_BLOCKED_FLAGS,
+    "identify": _IMAGEMAGICK_BLOCKED_FLAGS,
+    "magick": _IMAGEMAGICK_BLOCKED_FLAGS,
     "gpg": [
         (re.compile(r"^--recv-keys?(?:$|=)"), "gpg: key import from external keyserver"),
         (re.compile(r"^--keyserver(?:$|=)"), "gpg: external keyserver specification"),

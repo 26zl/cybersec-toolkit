@@ -3960,6 +3960,15 @@ class TestPolicyVariants:
             ("gpg", ["--homedir=/tmp/k", "--list-keys"]),
             ("gpg", ["--home=/tmp/k", "--list-keys"]),
             ("csvtool", ["call", "id >/tmp/out;true", "/tmp/rows"]),
+            ("convert", ["msl:/tmp/x.msl", "null:"]),
+            ("magick", ["MSL:/tmp/x.msl", "null:"]),
+            ("identify", ["-verbose", "Msl:/tmp/x.msl"]),
+            ("convert", ["a.png", "-write", "ephemeral:msl:/tmp/x.msl", "b.png"]),
+            ("magick", ["-script", "/tmp/x.mgk"]),
+            ("convert", ["+script", "/tmp/x.mgk"]),
+            ("magick", ["-SCRIPT", "/tmp/x.mgk"]),
+            ("convert", ["@/tmp/list.txt", "null:"]),
+            ("identify", ["@/tmp/list.txt"]),
         ],
     )
     def test_exec_and_library_loading_options_blocked(self, offline, tool, args) -> None:
@@ -3982,6 +3991,9 @@ class TestPolicyVariants:
             ("gpg", ["--armor", "--output", "pub.asc", "--export"]),
             ("gpg", ["--decrypt", "file.gpg"]),
             ("csvtool", ["-t", "TAB", "col", "1-2", "/tmp/rows"]),
+            ("convert", ["a.png", "-resize", "50%", "b.png"]),
+            ("convert", ["a.png", "-resize", "10000@", "b.png"]),
+            ("identify", ["-format", "%w x %h", "a.png"]),
         ],
     )
     def test_benign_utility_use_allowed(self, offline, tool, args) -> None:
