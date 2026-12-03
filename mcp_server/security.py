@@ -473,6 +473,10 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
         (re.compile(r"^--photo-viewer(?:$|=)"), "gpg: --photo-viewer runs a shell command"),
         (re.compile(r"^--exec-path(?:$|=)"), "gpg: --exec-path chooses where gpg finds the programs it runs"),
         (re.compile(r"^--options(?:$|=)"), "gpg: --options loads a configuration file the policy does not check"),
+        (
+            re.compile(r"^--homedir(?:$|=)"),
+            "gpg: --homedir loads gpg.conf and gpg-agent.conf from a directory the policy does not check",
+        ),
     ],
     "socat": [
         (re.compile(r"EXEC[12]?\s*:", re.IGNORECASE), "socat: EXEC address (arbitrary command execution)"),

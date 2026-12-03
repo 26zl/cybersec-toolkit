@@ -3955,6 +3955,9 @@ class TestPolicyVariants:
             ("gpg", ["--options", "/tmp/gpg.conf", "--card-status"]),
             ("gpg", ["--opti=/tmp/gpg.conf", "--card-status"]),
             ("gpg", ["--keyserver=hkps://keys.example", "--list-keys"]),
+            ("gpg", ["--homedir", "/tmp/k", "--card-status"]),
+            ("gpg", ["--homedir=/tmp/k", "--list-keys"]),
+            ("gpg", ["--home=/tmp/k", "--list-keys"]),
             ("csvtool", ["call", "id >/tmp/out;true", "/tmp/rows"]),
         ],
     )
@@ -3965,6 +3968,7 @@ class TestPolicyVariants:
         monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
         _blocked("gpg", ["--agent-program", "/tmp/x.sh", "--quick-gen-key", "Probe <probe@example.invalid>"])
         _blocked("gpg", ["--keyserver=hkps://keys.example", "--search-keys", "probe@example.invalid"])
+        _blocked("gpg", ["--homedir", "/tmp/k", "--quick-gen-key", "Probe <probe@example.invalid>"])
 
     @pytest.mark.parametrize(
         ("tool", "args"),
@@ -3973,7 +3977,7 @@ class TestPolicyVariants:
             ("ip", ["addr", "show"]),
             ("ssh-keygen", ["-t", "ed25519", "-f", "key", "-N", ""]),
             ("openssl", ["x509", "-in", "a.pem", "-noout"]),
-            ("gpg", ["--homedir", "/tmp/k", "--import", "key.asc"]),
+            ("gpg", ["--import", "key.asc"]),
             ("gpg", ["--armor", "--output", "pub.asc", "--export"]),
             ("gpg", ["--decrypt", "file.gpg"]),
             ("csvtool", ["-t", "TAB", "col", "1-2", "/tmp/rows"]),
