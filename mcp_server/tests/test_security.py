@@ -3369,7 +3369,8 @@ class TestTextUtilityWriteGuard:
             ("cp", ["--t", "/etc/cron.d", "notes.txt"]),
             ("mv", ["--t=/etc/cron.d", "notes.txt"]),
             ("ln", ["-s", "--t", "/etc/cron.d", "notes.txt"]),
-            ("gpg", ["--o", "/etc/cron.d/x", "--decrypt", "a.gpg"]),
+            # gpg rejects --o as ambiguous (--options, --output, ...); --ou is --output.
+            ("gpg", ["--ou", "/etc/cron.d/x", "--decrypt", "a.gpg"]),
             ("shuf", ["--o", "/etc/cron.d/x", "notes.txt"]),
         ],
     )
@@ -3937,10 +3938,24 @@ class TestPolicyVariants:
             ("openssl", ["x509", "-provider-path", "/tmp"]),
             ("ssh-keygen", ["-D", "/tmp/x.so"]),
             ("ssh-keygen", ["-K"]),
+            ("gpg", ["--agent-program", "/tmp/x.sh", "--card-status"]),
+            ("gpg", ["--agent-prog=/tmp/x.sh", "--card-status"]),
+            ("gpg", ["--dirmngr-program=/tmp/x.sh", "--list-keys"]),
+            ("gpg", ["--keyboxd-program", "/tmp/x.sh", "--list-keys"]),
+            ("gpg", ["--photo-viewer=/tmp/x.sh", "--list-keys"]),
+            ("gpg", ["--exec-path", "/tmp", "--list-keys"]),
+            ("gpg", ["--options", "/tmp/gpg.conf", "--card-status"]),
+            ("gpg", ["--opti=/tmp/gpg.conf", "--card-status"]),
+            ("gpg", ["--keyserver=hkps://keys.example", "--list-keys"]),
         ],
     )
     def test_exec_and_library_loading_options_blocked(self, offline, tool, args) -> None:
         _blocked(tool, args)
+
+    def test_gpg_program_options_blocked_with_external_targets_allowed(self, monkeypatch) -> None:
+        monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
+        _blocked("gpg", ["--agent-program", "/tmp/x.sh", "--quick-gen-key", "Probe <probe@example.invalid>"])
+        _blocked("gpg", ["--keyserver=hkps://keys.example", "--search-keys", "probe@example.invalid"])
 
     @pytest.mark.parametrize(
         ("tool", "args"),
@@ -3949,6 +3964,9 @@ class TestPolicyVariants:
             ("ip", ["addr", "show"]),
             ("ssh-keygen", ["-t", "ed25519", "-f", "key", "-N", ""]),
             ("openssl", ["x509", "-in", "a.pem", "-noout"]),
+            ("gpg", ["--homedir", "/tmp/k", "--import", "key.asc"]),
+            ("gpg", ["--armor", "--output", "pub.asc", "--export"]),
+            ("gpg", ["--decrypt", "file.gpg"]),
         ],
     )
     def test_benign_utility_use_allowed(self, offline, tool, args) -> None:

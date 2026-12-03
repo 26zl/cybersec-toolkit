@@ -464,9 +464,15 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
     "radare2": _R2_BLOCKED_FLAGS,
     "r2": _R2_BLOCKED_FLAGS,
     "gpg": [
-        (re.compile(r"^--recv-keys?$"), "gpg: key import from external keyserver"),
-        (re.compile(r"^--keyserver$"), "gpg: external keyserver specification"),
-        (re.compile(r"^--fetch-keys?$"), "gpg: key fetch from URL"),
+        (re.compile(r"^--recv-keys?(?:$|=)"), "gpg: key import from external keyserver"),
+        (re.compile(r"^--keyserver(?:$|=)"), "gpg: external keyserver specification"),
+        (re.compile(r"^--fetch-keys?(?:$|=)"), "gpg: key fetch from URL"),
+        (re.compile(r"^--agent-program(?:$|=)"), "gpg: --agent-program runs an arbitrary program"),
+        (re.compile(r"^--dirmngr-program(?:$|=)"), "gpg: --dirmngr-program runs an arbitrary program"),
+        (re.compile(r"^--keyboxd-program(?:$|=)"), "gpg: --keyboxd-program runs an arbitrary program"),
+        (re.compile(r"^--photo-viewer(?:$|=)"), "gpg: --photo-viewer runs a shell command"),
+        (re.compile(r"^--exec-path(?:$|=)"), "gpg: --exec-path chooses where gpg finds the programs it runs"),
+        (re.compile(r"^--options(?:$|=)"), "gpg: --options loads a configuration file the policy does not check"),
     ],
     "socat": [
         (re.compile(r"EXEC[12]?\s*:", re.IGNORECASE), "socat: EXEC address (arbitrary command execution)"),
@@ -627,7 +633,7 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
 }
 
 # Parsers that resolve an unambiguous prefix of a long option to the full option
-# (GNU getopt_long, Python argparse/optparse, Ruby OptionParser). For these a
+# (GNU getopt_long, GnuPG, Python argparse/optparse, Ruby OptionParser). For these a
 # blocked long flag can be reached by an abbreviation, so the denylist above,
 # which anchors the full spelling, must also reject prefixes of it.
 _ABBREV_TOOLS = frozenset(
@@ -650,6 +656,7 @@ _ABBREV_TOOLS = frozenset(
         "netcat",
         "binwalk",
         "curl",
+        "gpg",
     }
 )
 
