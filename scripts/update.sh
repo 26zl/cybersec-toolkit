@@ -690,29 +690,30 @@ if [[ "$SKIP_SPECIAL" == "false" ]]; then
         fi
     fi
 
-    # Steampipe (re-install = self-update) — verify script content before executing.
-    # Strict mode refuses its unsigned install script, as on install.
+    # Steampipe: the pinned release (modules/cloud.sh) replaces an older one, never a newer one.
+    # Steampipe refuses to run as root, so its version is read as the invoking user.
     if ! _toolkit_owns steampipe; then
         :
     elif command_exists steampipe && [[ "${REQUIRE_CHECKSUMS:-false}" == "true" ]]; then
-        log_warn "Strict mode: skipping Steampipe update — its installer is an unsigned script"
+        log_warn "Strict mode: skipping Steampipe update"
     elif command_exists steampipe; then
-        log_info "Updating Steampipe..."
-        _sp_tmp=$(mktemp)
-        _register_cleanup "$_sp_tmp"
-        if curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -fsSL "https://raw.githubusercontent.com/turbot/steampipe/v2.4.4/scripts/install.sh" -o "$_sp_tmp" 2>>"$LOG_FILE" \
-                && _validate_curl_pipe "$_sp_tmp" "steampipe" "install" "github"; then
-            if bash "$_sp_tmp" -y >> "$LOG_FILE" 2>&1; then
+        _sp_ver=""
+        [[ "$(_as_builder "'$(_escape_single_quoted "$(command -v steampipe)")' --version" 2>/dev/null)" =~ v([0-9]+(\.[0-9]+)*) ]] \
+            && _sp_ver="${BASH_REMATCH[1]}"
+        if [[ -z "$_sp_ver" ]]; then
+            log_warn "Skipping Steampipe update — its version could not be read (Steampipe will not run as root; use sudo from a normal user)"
+        elif _version_at_least "$_sp_ver" "${CLOUD_STEAMPIPE_VERSION#v}"; then
+            log_info "Steampipe v$_sp_ver is at or past the pinned $CLOUD_STEAMPIPE_VERSION"
+        else
+            log_info "Updating Steampipe to $CLOUD_STEAMPIPE_VERSION..."
+            if _install_steampipe; then
                 log_success "Steampipe updated"
+                _track_update "steampipe" "special" "$CLOUD_STEAMPIPE_VERSION"
             else
                 log_warn "Steampipe update failed"
                 UPDATE_FAILURES=$((UPDATE_FAILURES + 1))
             fi
-        else
-            log_warn "Steampipe update script verification failed — skipping"
-            UPDATE_FAILURES=$((UPDATE_FAILURES + 1))
         fi
-        rm -f "$_sp_tmp"
     fi
 else
     log_warn "Skipping special tool updates"

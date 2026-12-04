@@ -616,3 +616,75 @@ _module_install_fixture() {
     run grep -c '"name": "aderyn"' "$PROJECT_ROOT/tools_config.json"
     assert_output "0"
 }
+
+# Pinned upstream installers (Steampipe, foundryup)
+
+# curl serves $PINNED_ASSET for every URL and logs the URL; installs land under $TEST_TMPDIR.
+_pinned_asset_fixture() {
+    source "$PROJECT_ROOT/lib/shared.sh"
+    [[ -n "${TEST_TMPDIR:-}" ]] || make_test_tmpdir
+    SYS_ARCH=amd64
+    PIPX_BIN_DIR="$TEST_TMPDIR/bin"
+    mkdir -p "$PIPX_BIN_DIR"
+    curl() {
+        local out="" url=""
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                -o) out="$2"; shift ;;
+                http*) url="$1" ;;
+            esac
+            shift
+        done
+        printf '%s\n' "$url" >> "$TEST_TMPDIR/urls"
+        cp "$PINNED_ASSET" "$out"
+    }
+}
+
+@test "Steampipe is installed from the pinned archive only when its SHA-256 matches" {
+    _pinned_asset_fixture
+    mkdir -p "$TEST_TMPDIR/release"
+    printf '#!/bin/sh\necho "Steampipe v0.0.0"\n' > "$TEST_TMPDIR/release/steampipe"
+    tar -czf "$TEST_TMPDIR/steampipe.tar.gz" -C "$TEST_TMPDIR/release" steampipe
+    PINNED_ASSET="$TEST_TMPDIR/steampipe.tar.gz"
+
+    run _install_steampipe
+    assert_failure
+    assert_output --partial "Checksum MISMATCH"
+    [[ ! -e "$PIPX_BIN_DIR/steampipe" ]]
+    grep -qxF "https://github.com/turbot/steampipe/releases/download/${CLOUD_STEAMPIPE_VERSION}/steampipe_linux_amd64.tar.gz" "$TEST_TMPDIR/urls"
+
+    CLOUD_STEAMPIPE_SHA256[amd64]=$(sha256sum "$PINNED_ASSET" | awk '{print $1}')
+    run _install_steampipe
+    assert_success
+    [[ -x "$PIPX_BIN_DIR/steampipe" ]]
+
+    SYS_ARCH=s390x run _install_steampipe
+    assert_failure
+    assert_output --partial "No Steampipe release for s390x"
+}
+
+@test "Foundry runs foundryup only after the pinned binary's SHA-256 matches" {
+    _gating_fixture
+    _pinned_asset_fixture
+    SKIP_SOURCE=false
+    _builder_home() { printf '%s\n' "$TEST_TMPDIR/home"; }
+    _as_builder() { bash -c "$1"; }
+    _start_spinner() { :; }
+    _stop_spinner() { :; }
+    track_version() { printf 'track_version %s\n' "$*" >> "$CALLS"; }
+    command_exists() { [[ "$1" != foundryup ]] && command -v "$1" > /dev/null 2>&1; }
+    printf '#!/bin/sh\necho ran >> "%s/foundryup-ran"\n' "$TEST_TMPDIR" > "$TEST_TMPDIR/foundryup"
+    PINNED_ASSET="$TEST_TMPDIR/foundryup"
+
+    run install_module_blockchain
+    assert_output --partial "could not be downloaded, verified or installed"
+    [[ ! -e "$TEST_TMPDIR/home/.foundry/bin/foundryup" && ! -e "$TEST_TMPDIR/foundryup-ran" ]]
+    grep -qxF "https://github.com/foundry-rs/foundryup/releases/download/${BLOCKCHAIN_FOUNDRYUP_VERSION}/foundryup_linux_amd64" "$TEST_TMPDIR/urls"
+
+    BLOCKCHAIN_FOUNDRYUP_SHA256[amd64]=$(sha256sum "$PINNED_ASSET" | awk '{print $1}')
+    run install_module_blockchain
+    assert_success
+    [[ -x "$TEST_TMPDIR/home/.foundry/bin/foundryup" && -f "$TEST_TMPDIR/foundryup-ran" ]]
+    [[ -L "$PIPX_BIN_DIR/foundryup" ]]
+    grep -qx 'track_version foundry special latest' "$CALLS"
+}

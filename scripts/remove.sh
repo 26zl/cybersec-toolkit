@@ -805,7 +805,7 @@ if should_remove "blockchain" && _toolkit_installed foundry; then
     _remove_counted foundry "Foundry" remove_special_tool foundry
 fi
 
-# Steampipe (curl-pipe installer — installed by cloud module)
+# Steampipe (pinned release archive — installed by cloud module)
 if should_remove "cloud" && command_exists steampipe && _toolkit_installed steampipe; then
     log_info "Removing Steampipe..."
     _remove_counted steampipe "Steampipe" remove_special_tool steampipe

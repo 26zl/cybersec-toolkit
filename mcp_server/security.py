@@ -342,6 +342,14 @@ _R2_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?:^|[\s;])\.\s"), "radare2: . source/interpret command"),
 ]
 
+# ImageMagick entry points share one reader: an MSL script can read and write any file,
+# -script runs a command file, and @FILE takes the remaining arguments from a file.
+_IMAGEMAGICK_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"msl:", re.IGNORECASE), "imagemagick: the msl: coder runs a Magick Scripting Language file"),
+    (re.compile(r"^(?:--?|\+)script$", re.IGNORECASE), "imagemagick: -script runs a command file"),
+    (re.compile(r"^@"), "imagemagick: @FILE reads arguments the policy does not check"),
+]
+
 
 def _masscan_option(name: str) -> re.Pattern[str]:
     sep = "[-._]*"
@@ -463,10 +471,23 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
     ],
     "radare2": _R2_BLOCKED_FLAGS,
     "r2": _R2_BLOCKED_FLAGS,
+    "convert": _IMAGEMAGICK_BLOCKED_FLAGS,
+    "identify": _IMAGEMAGICK_BLOCKED_FLAGS,
+    "magick": _IMAGEMAGICK_BLOCKED_FLAGS,
     "gpg": [
-        (re.compile(r"^--recv-keys?$"), "gpg: key import from external keyserver"),
-        (re.compile(r"^--keyserver$"), "gpg: external keyserver specification"),
-        (re.compile(r"^--fetch-keys?$"), "gpg: key fetch from URL"),
+        (re.compile(r"^--recv-keys?(?:$|=)"), "gpg: key import from external keyserver"),
+        (re.compile(r"^--keyserver(?:$|=)"), "gpg: external keyserver specification"),
+        (re.compile(r"^--fetch-keys?(?:$|=)"), "gpg: key fetch from URL"),
+        (re.compile(r"^--agent-program(?:$|=)"), "gpg: --agent-program runs an arbitrary program"),
+        (re.compile(r"^--dirmngr-program(?:$|=)"), "gpg: --dirmngr-program runs an arbitrary program"),
+        (re.compile(r"^--keyboxd-program(?:$|=)"), "gpg: --keyboxd-program runs an arbitrary program"),
+        (re.compile(r"^--photo-viewer(?:$|=)"), "gpg: --photo-viewer runs a shell command"),
+        (re.compile(r"^--exec-path(?:$|=)"), "gpg: --exec-path chooses where gpg finds the programs it runs"),
+        (re.compile(r"^--options(?:$|=)"), "gpg: --options loads a configuration file the policy does not check"),
+        (
+            re.compile(r"^--homedir(?:$|=)"),
+            "gpg: --homedir loads gpg.conf and gpg-agent.conf from a directory the policy does not check",
+        ),
     ],
     "socat": [
         (re.compile(r"EXEC[12]?\s*:", re.IGNORECASE), "socat: EXEC address (arbitrary command execution)"),
@@ -501,12 +522,25 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
         (re.compile(r"^-TT"), "zip: -TT unzip test command (command execution)"),
         (re.compile(r"^--unzip-command(?:$|=)"), "zip: --unzip-command (command execution)"),
     ],
+    # exiftool reads an option after "-" or U+2212 and ignores its case, except -p (-P preserves dates).
     "exiftool": [
-        (re.compile(r"^-if\d*$"), "exiftool: -if evaluates a Perl expression"),
-        (re.compile(r"^-p$"), "exiftool: -p print-format can evaluate expressions"),
-        (re.compile(r"^-api$"), "exiftool: -api can set Perl-evaluated options"),
-        (re.compile(r"^-@$"), "exiftool: -@ argfile bypasses argument validation"),
-        (re.compile(r"^-geotag$"), "exiftool: -geotag can run external helpers"),
+        (re.compile(r"^[-\u2212](?i:if\d*)$"), "exiftool: -if evaluates a Perl expression"),
+        (re.compile(r"^[-\u2212](?:p-?|(?i:printformat-?))$"), "exiftool: -p print-format can evaluate expressions"),
+        (re.compile(r"^[-\u2212](?i:api)$"), "exiftool: -api can set Perl-evaluated options"),
+        (re.compile(r"^[-\u2212]@$"), "exiftool: -@ argfile bypasses argument validation"),
+        (re.compile(r"^[-\u2212](?i:geotag)$"), "exiftool: -geotag can run external helpers"),
+        (re.compile(r"^[-\u2212](?i:config)$"), "exiftool: -config loads a Perl configuration file"),
+        (
+            re.compile(
+                r"^[-\u2212]\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b[^<>=]*[<=]"
+                r"|^[-\u2212][^>]*>\s*(?:[-\w]+:)*(?:filename|directory|symlink|hardlink)\b",
+                re.IGNORECASE,
+            ),
+            "exiftool: FileName, Directory, SymLink and HardLink move or link a file to any path",
+        ),
+    ],
+    "csvtool": [
+        (re.compile(r"^call$"), "csvtool: call runs a shell command for every row (command execution)"),
     ],
     "openssl": [
         # openssl reads options with one or two dashes and with "=value" attached.
@@ -617,7 +651,7 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
 }
 
 # Parsers that resolve an unambiguous prefix of a long option to the full option
-# (GNU getopt_long, Python argparse/optparse, Ruby OptionParser). For these a
+# (GNU getopt_long, GnuPG, Python argparse/optparse, Ruby OptionParser). For these a
 # blocked long flag can be reached by an abbreviation, so the denylist above,
 # which anchors the full spelling, must also reject prefixes of it.
 _ABBREV_TOOLS = frozenset(
@@ -640,6 +674,7 @@ _ABBREV_TOOLS = frozenset(
         "netcat",
         "binwalk",
         "curl",
+        "gpg",
     }
 )
 
@@ -2421,8 +2456,13 @@ def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> 
         raise ValueError("Blocked by policy: curl: config file flag bypasses target validation")
 
 
+# Startup-file commands -e/--execute may run; any other one (output_document, input_file,
+# use_askpass, ...) would bypass the checks on the matching command-line option.
+_WGET_EXECUTE_ALLOWED = frozenset({"robots", "useproxy", "httpproxy", "httpsproxy", "ftpproxy", "noproxy"})
+
+
 def _check_wget_policy(arg_list: list[str]) -> None:
-    """Block wget's ``-i`` URL list inside an option bundle (``-qi urls.txt``)."""
+    """Block wget's ``-i`` URL list inside a bundle, ``--config`` and unchecked ``-e`` commands."""
     if _getopt_values(
         arg_list,
         shorts="i",
@@ -2430,6 +2470,27 @@ def _check_wget_policy(arg_list: list[str]) -> None:
         value_shorts=_WGET_ALL_VALUE_SHORTS.replace("i", ""),
     ):
         raise ValueError("Blocked by policy: wget: URL list from file bypasses target validation")
+    if _getopt_values(arg_list, shorts="", longs=frozenset({"--config"})):
+        raise ValueError("Blocked by policy: wget: --config startup file bypasses flag and target validation")
+    for command in _getopt_values(
+        arg_list,
+        shorts="e",
+        longs=frozenset({"--execute"}),
+        value_shorts=_WGET_ALL_VALUE_SHORTS.replace("e", ""),
+    ):
+        # wget matches command names ignoring case, "-" and "_".
+        match = re.fullmatch(r"\s*([\w-]+)\s*=\s*\S*\s*", command)
+        if not match or re.sub(r"[-_]", "", match.group(1)).lower() not in _WGET_EXECUTE_ALLOWED:
+            raise ValueError(
+                "Blocked by policy: wget: -e/--execute runs a startup-file command the policy does not "
+                "check; only robots and proxy settings are allowed"
+            )
+
+
+def _check_dig_policy(arg_list: list[str]) -> None:
+    """Block dig's ``-f`` batch file in any spelling (``-f FILE``, ``-fFILE``, ``-rf FILE``)."""
+    if _getopt_values(arg_list, shorts="f", longs=frozenset(), value_shorts="bckpqtxy"):
+        raise ValueError("Blocked by policy: dig: query batch file bypasses target validation")
 
 
 def _check_nc_policy(arg_list: list[str]) -> None:
@@ -3116,6 +3177,16 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
     if name == "exiftool":
         for dest in _flag_values(arg_list, short_flags=frozenset({"-w", "-W", "-o", "-textOut"})):
             _raise_sensitive_write(name, dest)
+        # Every spelling exiftool accepts for its output and error-list files.
+        for flag, dest in zip(arg_list, arg_list[1:]):
+            if re.fullmatch(r"[-\u2212](?:o(?:ut)?|(?:w|textout|tagout)[!+]*|efile\d*!?)", flag, re.IGNORECASE):
+                # Format codes such as %d take the directory and name from each source file.
+                if "%" in dest:
+                    raise ValueError(
+                        "Blocked by policy: exiftool: % format codes in an output name resolve against the "
+                        "source files, outside the checked path; name the output file directly"
+                    )
+                _raise_sensitive_write(name, dest)
         return
 
     if name == "steghide":
@@ -4169,6 +4240,7 @@ _ARGUMENT_POLICIES: dict[str, Callable[[list[str]], None]] = {
     "tar": _check_tar_policy,
     "zip": _check_zip_policy,
     "wget": _check_wget_policy,
+    "dig": _check_dig_policy,
     "nc": _check_nc_policy,
     "ncat": _check_nc_policy,
     "netcat": _check_nc_policy,

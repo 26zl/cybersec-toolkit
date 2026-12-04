@@ -3369,7 +3369,8 @@ class TestTextUtilityWriteGuard:
             ("cp", ["--t", "/etc/cron.d", "notes.txt"]),
             ("mv", ["--t=/etc/cron.d", "notes.txt"]),
             ("ln", ["-s", "--t", "/etc/cron.d", "notes.txt"]),
-            ("gpg", ["--o", "/etc/cron.d/x", "--decrypt", "a.gpg"]),
+            # gpg rejects --o as ambiguous (--options, --output, ...); --ou is --output.
+            ("gpg", ["--ou", "/etc/cron.d/x", "--decrypt", "a.gpg"]),
             ("shuf", ["--o", "/etc/cron.d/x", "notes.txt"]),
         ],
     )
@@ -3786,10 +3787,25 @@ class TestPolicyVariants:
             ["--hsts-file", "/home/u/.bashrc", "http://127.0.0.1/"],
             ["--rejected-log=/home/u/.bashrc", "http://127.0.0.1/"],
             ["--warc-file=/home/u/.bashrc", "http://127.0.0.1/"],
+            ["-e", "input_file=urls.txt"],
+            ["-qe", "use_askpass=/tmp/x", "http://127.0.0.1/"],
+            ["-eOutput-Document=/home/u/.bashrc", "http://127.0.0.1/"],
+            ["--execute=post_file=/etc/passwd", "http://127.0.0.1/"],
+            ["--exec", "load_cookies=jar.txt", "http://127.0.0.1/"],
+            ["-e", "robots=off", "-e", "header=X: y", "http://127.0.0.1/"],
+            ["--config=/tmp/wgetrc", "http://127.0.0.1/"],
+            ["--config", "/tmp/wgetrc", "http://127.0.0.1/"],
+            ["--conf=/tmp/wgetrc", "http://127.0.0.1/"],
+            ["-e", "https_proxy=http://8.8.8.8:3128", "http://127.0.0.1/"],
         ],
     )
     def test_wget_variants_blocked(self, offline, args) -> None:
         _blocked("wget", args)
+
+    def test_wget_execute_with_external_targets_allowed(self, monkeypatch) -> None:
+        monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
+        _blocked("wget", ["-e", "output_document=/home/u/.bashrc", "http://127.0.0.1/"])
+        check_policy("wget", ["-e", "use_proxy=on", "-e", "https_proxy=http://127.0.0.1:8080", "https://a.test/"])
 
     def test_wget_benign_allowed(self, offline) -> None:
         check_policy("wget", ["-q", "-O", "page.html", "http://127.0.0.1/"])
@@ -3797,6 +3813,49 @@ class TestPolicyVariants:
         check_policy("wget", ["-Oindex.html", "http://127.0.0.1/"])
         check_policy("wget", ["-qOfile.bin", "http://127.0.0.1/"])
         check_policy("wget", ["-Psite", "-ai.log", "http://127.0.0.1/"])
+        check_policy("wget", ["-e", "robots=off", "-r", "http://127.0.0.1/"])
+        check_policy("wget", ["--execute=Use-Proxy = off", "http://127.0.0.1/"])
+        # An attached output name holding an "e" is not -e.
+        check_policy("wget", ["-qOexport.html", "http://127.0.0.1/"])
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["-config", "x.config", "a.jpg"],
+            ["-CONFIG", "x.config", "a.jpg"],
+            ["-IF", 'system("id")', "a.jpg"],
+            ["-If2", "1", "a.jpg"],
+            ["-API", "Filter=1", "a.jpg"],
+            ["\u2212api", "Filter=1", "a.jpg"],
+            ["-printFormat", "fmt.txt", "a.jpg"],
+            ["-p-", "fmt.txt", "a.jpg"],
+            ["\u2212@", "args.txt"],
+            ["-GEOTAG", "track.gpx", "a.jpg"],
+            ["-FileName=/home/u/.config/autostart/x.desktop", "a.jpg"],
+            ["-System:FileName#=/home/u/.ssh/authorized_keys", "a.jpg"],
+            ["-directory=/home/u/.config/autostart", "a.jpg"],
+            ["-SymLink=/home/u/.bashrc", "a.jpg"],
+            ["\u2212HardLink=/home/u/.profile", "a.jpg"],
+            ["-d", "/home/u/.bashrc", "-FileName<FileModifyDate", "a.jpg"],
+            ["-d", "/home/u/.bashrc", "-FileModifyDate>FileName", "a.jpg"],
+        ],
+    )
+    def test_exiftool_variants_blocked(self, offline, args) -> None:
+        _blocked("exiftool", args)
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["-P", "-Comment=x", "a.jpg"],
+            ["-FileName", "-Directory", "-s", "a.jpg"],
+            ["-Comment<FileName", "a.jpg"],
+            ["-TestName<FileModifyDate", "-d", "%Y/%m/%%f.%%e", "a.jpg"],
+            ["-w", "txt", "a.jpg"],
+            ["-objectname=50%", "-w", "txt", "a.jpg"],
+        ],
+    )
+    def test_exiftool_benign_allowed(self, offline, args) -> None:
+        check_policy("exiftool", args)
 
     @pytest.mark.parametrize(
         ("tool", "args"),
@@ -3819,10 +3878,18 @@ class TestPolicyVariants:
             ("httpx", ["-rr", "req.txt"]),
             ("httpx", ["-config", "c.yaml"]),
             ("arjun", ["--urls", "urls.txt"]),
+            ("dig", ["-f", "/tmp/queries"]),
+            ("dig", ["-f/tmp/queries"]),
+            ("dig", ["-4uf/tmp/queries"]),
+            ("dig", ["-f", "-"]),
         ],
     )
     def test_target_source_flags_blocked(self, offline, tool, args) -> None:
         _blocked(tool, args)
+
+    def test_dig_values_holding_f_allowed(self, offline) -> None:
+        check_policy("dig", ["@10.0.0.1", "-p", "5353", "-t", "TXT", "-qfoo", "+short"])
+        check_policy("dig", ["-x", "10.0.0.1"])
 
     @pytest.mark.parametrize(
         "args",
@@ -3880,10 +3947,38 @@ class TestPolicyVariants:
             ("openssl", ["x509", "-provider-path", "/tmp"]),
             ("ssh-keygen", ["-D", "/tmp/x.so"]),
             ("ssh-keygen", ["-K"]),
+            ("gpg", ["--agent-program", "/tmp/x.sh", "--card-status"]),
+            ("gpg", ["--agent-prog=/tmp/x.sh", "--card-status"]),
+            ("gpg", ["--dirmngr-program=/tmp/x.sh", "--list-keys"]),
+            ("gpg", ["--keyboxd-program", "/tmp/x.sh", "--list-keys"]),
+            ("gpg", ["--photo-viewer=/tmp/x.sh", "--list-keys"]),
+            ("gpg", ["--exec-path", "/tmp", "--list-keys"]),
+            ("gpg", ["--options", "/tmp/gpg.conf", "--card-status"]),
+            ("gpg", ["--opti=/tmp/gpg.conf", "--card-status"]),
+            ("gpg", ["--keyserver=hkps://keys.example", "--list-keys"]),
+            ("gpg", ["--homedir", "/tmp/k", "--card-status"]),
+            ("gpg", ["--homedir=/tmp/k", "--list-keys"]),
+            ("gpg", ["--home=/tmp/k", "--list-keys"]),
+            ("csvtool", ["call", "id >/tmp/out;true", "/tmp/rows"]),
+            ("convert", ["msl:/tmp/x.msl", "null:"]),
+            ("magick", ["MSL:/tmp/x.msl", "null:"]),
+            ("identify", ["-verbose", "Msl:/tmp/x.msl"]),
+            ("convert", ["a.png", "-write", "ephemeral:msl:/tmp/x.msl", "b.png"]),
+            ("magick", ["-script", "/tmp/x.mgk"]),
+            ("convert", ["+script", "/tmp/x.mgk"]),
+            ("magick", ["-SCRIPT", "/tmp/x.mgk"]),
+            ("convert", ["@/tmp/list.txt", "null:"]),
+            ("identify", ["@/tmp/list.txt"]),
         ],
     )
     def test_exec_and_library_loading_options_blocked(self, offline, tool, args) -> None:
         _blocked(tool, args)
+
+    def test_gpg_program_options_blocked_with_external_targets_allowed(self, monkeypatch) -> None:
+        monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
+        _blocked("gpg", ["--agent-program", "/tmp/x.sh", "--quick-gen-key", "Probe <probe@example.invalid>"])
+        _blocked("gpg", ["--keyserver=hkps://keys.example", "--search-keys", "probe@example.invalid"])
+        _blocked("gpg", ["--homedir", "/tmp/k", "--quick-gen-key", "Probe <probe@example.invalid>"])
 
     @pytest.mark.parametrize(
         ("tool", "args"),
@@ -3892,6 +3987,13 @@ class TestPolicyVariants:
             ("ip", ["addr", "show"]),
             ("ssh-keygen", ["-t", "ed25519", "-f", "key", "-N", ""]),
             ("openssl", ["x509", "-in", "a.pem", "-noout"]),
+            ("gpg", ["--import", "key.asc"]),
+            ("gpg", ["--armor", "--output", "pub.asc", "--export"]),
+            ("gpg", ["--decrypt", "file.gpg"]),
+            ("csvtool", ["-t", "TAB", "col", "1-2", "/tmp/rows"]),
+            ("convert", ["a.png", "-resize", "50%", "b.png"]),
+            ("convert", ["a.png", "-resize", "10000@", "b.png"]),
+            ("identify", ["-format", "%w x %h", "a.png"]),
         ],
     )
     def test_benign_utility_use_allowed(self, offline, tool, args) -> None:
@@ -3929,6 +4031,21 @@ class TestWriteGuardTools:
             ("exiftool", ["-w", "/home/u/.bashrc", "a.jpg"]),
             ("exiftool", ["-o", "/home/u/.bashrc", "a.jpg"]),
             ("exiftool", ["-textOut", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-out", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-O", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["\u2212o", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-w!", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-tagOut+", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-efile!", "/home/u/.bashrc", "a.jpg"]),
+            ("exiftool", ["-b", "-Comment", "-w!", "%d.bashrc", "/home/u/payload.jpg"]),
+            ("exiftool", ["-w", "%d%f.txt", "a.jpg"]),
+            ("exiftool", ["-textOut", "%d.x", "a.jpg"]),
+            ("exiftool", ["-o", "%d.bashrc", "a.jpg"]),
+            ("exiftool", ["-O", "%d%f.jpg", "a.jpg"]),
+            ("exiftool", ["-W", "%d%f_%t.%s", "a.jpg"]),
+            ("exiftool", ["-W!", "%d.bashrc", "a.jpg"]),
+            ("exiftool", ["-tagOut", "%d%t.txt", "a.jpg"]),
+            ("exiftool", ["-efile", "%d.bashrc", "a.jpg"]),
             ("convert", ["a.png", "-write", "/home/u/.bashrc", "b.png"]),
             ("csvtool", ["-o", "/home/u/.bashrc", "cat", "x.csv"]),
             ("strace", ["-p", "1", "-o", "/home/u/.bashrc"]),

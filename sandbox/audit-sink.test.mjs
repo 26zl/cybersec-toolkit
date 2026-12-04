@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   utimesSync,
@@ -15,7 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 
 import {
   AUDIT_KEY_BYTES,
@@ -35,7 +36,15 @@ import {
 const ROOT = join(import.meta.dirname, '..');
 const KEY = Buffer.alloc(AUDIT_KEY_BYTES, 7);
 
-const scratch = () => mkdtempSync(join(tmpdir(), 'cybersec-audit-'));
+const scratchDirs = [];
+const scratch = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cybersec-audit-'));
+  scratchDirs.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
 const record = (tool, seq = 1, ts = '2026-09-10T19:00:00.000Z') =>
   JSON.stringify({ ts, event: 'tool_call', tool, chain: 'c'.repeat(32), seq, prev: '0'.repeat(64) });
 // A stderr line in the form mcp_server/audit.py mirrors a record in.

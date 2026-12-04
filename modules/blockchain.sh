@@ -23,6 +23,13 @@ BLOCKCHAIN_GIT_NAMES=()
 
 BLOCKCHAIN_NPM=(surya solgraph)
 
+# foundryup release binary per SYS_ARCH; the hashes are the GitHub digests its build attestations cover.
+BLOCKCHAIN_FOUNDRYUP_VERSION="v2.0.0"
+declare -gA BLOCKCHAIN_FOUNDRYUP_SHA256=(
+    [amd64]=aa4d2f00e7ab775f8de4e270618b53546a5a3e171716e6e4ffb01047e83104bd
+    [arm64]=8871be309250e544883fdfc56f52cf3bfad91e056f22511a5dc4907f02e06784
+)
+
 install_module_blockchain() {
     [[ ${#BLOCKCHAIN_PACKAGES[@]} -gt 0 ]] && install_apt_batch "Blockchain - Packages" "${BLOCKCHAIN_PACKAGES[@]}"
     install_pipx_batch "Blockchain - Python" "${BLOCKCHAIN_PIPX[@]}"
@@ -45,24 +52,28 @@ install_module_blockchain() {
         log_success "Foundry already installed"
         _track_already_present "foundry" "special"
     else
-        log_warn "Installing Foundry from https://foundry.paradigm.xyz (downloaded, size/keyword-validated, run as the invoking user — review upstream)"
-        local _foundry_tmp _foundry_home
+        log_info "Installing Foundry with foundryup ${BLOCKCHAIN_FOUNDRYUP_VERSION} (run as the invoking user)..."
+        local _foundry_tmp _foundry_home _foundry_bin_q _foundryup_sha
         _foundry_home="$(_builder_home)"
+        _foundry_bin_q="$(_escape_single_quoted "$_foundry_home/.foundry/bin")"
+        _foundryup_sha="${BLOCKCHAIN_FOUNDRYUP_SHA256[${SYS_ARCH:-unknown}]:-}"
         _foundry_tmp=$(mktemp); _register_cleanup "$_foundry_tmp"
-        # Same curl-pipe discipline as rustup/uv: validate the download, run it as $SUDO_USER.
-        if curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -fsSL https://foundry.paradigm.xyz -o "$_foundry_tmp" 2>>"$LOG_FILE" \
-                && _validate_curl_pipe "$_foundry_tmp" 'foundry' 'foundryup' \
+        # The binary goes where foundryup's own installer puts it; foundryup then checks
+        # Foundry's release attestations itself.
+        if [[ -n "$_foundryup_sha" ]] \
+                && _download_pinned "https://github.com/foundry-rs/foundryup/releases/download/${BLOCKCHAIN_FOUNDRYUP_VERSION}/foundryup_linux_${SYS_ARCH}" \
+                    "$_foundryup_sha" "$_foundry_tmp" \
                 && chmod +r "$_foundry_tmp" \
-                && _as_builder "bash '$(_escape_single_quoted "$_foundry_tmp")'" >> "$LOG_FILE" 2>&1; then
-            : # foundryup bootstrap placed in builder's ~/.foundry; run it below
+                && _as_builder "mkdir -p '$_foundry_bin_q' && install -m 0755 '$(_escape_single_quoted "$_foundry_tmp")' '$_foundry_bin_q/foundryup'" >> "$LOG_FILE" 2>&1; then
+            : # foundryup placed in the builder's ~/.foundry/bin; run it below
         else
-            log_error "Foundry install script failed (download or content verification) — skipping"
+            log_error "foundryup ${BLOCKCHAIN_FOUNDRYUP_VERSION} for ${SYS_ARCH:-unknown} could not be downloaded, verified or installed — skipping Foundry"
             TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
         fi
         rm -f "$_foundry_tmp"
         if [[ -f "$_foundry_home/.foundry/bin/foundryup" ]]; then
             _start_spinner "Running foundryup..."
-            if _as_builder "'$_foundry_home/.foundry/bin/foundryup'" >> "$LOG_FILE" 2>&1; then
+            if _as_builder "'$_foundry_bin_q/foundryup'" >> "$LOG_FILE" 2>&1; then
                 _stop_spinner
                 log_success "Foundry installed"
                 track_version "foundry" "special" "latest"
