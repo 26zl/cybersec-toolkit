@@ -67,7 +67,7 @@ Per-category decision trees + tool ordering.
 
 ## ljagiello/ctf-skills — CTF solving workflow (8)
 
-MIT — see `LICENSE-ctf-skills-MIT`. Source: <https://github.com/ljagiello/ctf-skills>, commit `20d182d9377f0467830f314bb0f843cae4dbf55e`.
+MIT — see `LICENSE-ctf-skills-MIT`. Source: <https://github.com/ljagiello/ctf-skills>, commit `78a890b5543f8a6ec722192595384924506df0c8`.
 
 Upstream also ships `ctf-crypto`, `ctf-forensics`, `ctf-pwn` and `ctf-web`; those names stay the project's own CTF methodology skills above, and `scripts/update-skills.sh` keeps them out of this source.
 

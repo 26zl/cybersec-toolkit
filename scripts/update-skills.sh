@@ -60,7 +60,7 @@ SOURCES=(
   "karpathy|https://github.com/multica-ai/andrej-karpathy-skills.git|2c606141936f1eeef17fa3043a72095b4765b9c2"
   "bughunter|https://github.com/awarexone/Agentic-Bug-Hunter.git|82f4512ec432765297c36e6b3ef7dc3fe5a58be2"
   "claude-red|https://github.com/SnailSploit/Claude-Red.git|6196ba7464662de34e8744d359f175d1a7bca530"
-  "ctf-skills|https://github.com/ljagiello/ctf-skills.git|20d182d9377f0467830f314bb0f843cae4dbf55e"
+  "ctf-skills|https://github.com/ljagiello/ctf-skills.git|78a890b5543f8a6ec722192595384924506df0c8"
 )
 
 # skill|source — project-authored skills that share a name with a skill the source ships; they are
