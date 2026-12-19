@@ -3,7 +3,7 @@ name: ctf-writeup
 description: Generates a single standardized submission-style CTF writeup for competition handoff and organizer review. Use after solving a CTF challenge to document the solution steps, tools used, and lessons learned in a structured format.
 source: ljagiello/ctf-skills
 license: MIT
-upstream_commit: 20d182d9377f0467830f314bb0f843cae4dbf55e
+upstream_commit: dc851bc2769c118bc3445fc002ea0c7bc002d3e7
 compatibility: Requires filesystem-based agent (Claude Code or similar) with bash and Python 3.
 metadata:
   user-invocable: "true"
