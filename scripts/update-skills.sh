@@ -54,13 +54,13 @@ done
 
 # name|git-url|pinned-commit — canonical pin list (--check-pins validates docs + frontmatter against it).
 SOURCES=(
-  "mukul975-apache|https://github.com/mukul975/Anthropic-Cybersecurity-Skills.git|54a798831d2266a3ca61ce68a7acb80b81160d57"
-  "trailofbits|https://github.com/trailofbits/skills.git|149d7b21f4067765b82e67029730b42d228ef4b4"
+  "mukul975-apache|https://github.com/mukul975/Anthropic-Cybersecurity-Skills.git|87435c9b130524649ac81fbc06a886d074600ba5"
+  "trailofbits|https://github.com/trailofbits/skills.git|c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5"
   "transilience|https://github.com/transilienceai/communitytools.git|95fdc128af4ca1ae16b3226f9430f1bad97b0656"
   "karpathy|https://github.com/multica-ai/andrej-karpathy-skills.git|2c606141936f1eeef17fa3043a72095b4765b9c2"
   "bughunter|https://github.com/awarexone/Agentic-Bug-Hunter.git|82f4512ec432765297c36e6b3ef7dc3fe5a58be2"
   "claude-red|https://github.com/SnailSploit/Claude-Red.git|6196ba7464662de34e8744d359f175d1a7bca530"
-  "ctf-skills|https://github.com/ljagiello/ctf-skills.git|20d182d9377f0467830f314bb0f843cae4dbf55e"
+  "ctf-skills|https://github.com/ljagiello/ctf-skills.git|b616f89fcc3ffe8a40fbb086429a3db2a3df0b32"
 )
 
 # skill|source — project-authored skills that share a name with a skill the source ships; they are
