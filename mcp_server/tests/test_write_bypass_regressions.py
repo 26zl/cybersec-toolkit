@@ -118,6 +118,8 @@ FOLLOWING_REDIRECTS = [
     "--location-trusted -u a:b http://127.0.0.1/",
     "-L --max-redirs 5 http://127.0.0.1/",
     "-L --max-redirs 0 --max-redirs 3 http://127.0.0.1/",
+    "--max-redirs 0 http://127.0.0.1/ --next -L http://127.0.0.1/",
+    "-L http://127.0.0.1/ -: --max-redirs 0 http://127.0.0.1/",
 ]
 
 
@@ -138,6 +140,38 @@ def test_curl_refuses_redirect_following_while_targets_are_restricted(args):
 )
 def test_curl_without_followed_redirects_passes(args):
     check_policy("curl", shlex.split(args), "curl")
+
+
+def test_several_curl_requests_without_redirects_pass():
+    check_policy("curl", shlex.split("-s http://127.0.0.1/ --next -s http://127.0.0.1/"), "curl")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "http://127.0.0.1/",
+        "-qO- http://127.0.0.1/",
+        "--max-redirect=5 http://127.0.0.1/",
+        "--max-redirect=0 --max-redirect 3 http://127.0.0.1/",
+        "-O--max-redirect=0 http://127.0.0.1/",
+    ],
+)
+def test_wget_must_cap_redirects_while_targets_are_restricted(args):
+    with pytest.raises(ValueError, match="redirects"):
+        check_policy("wget", shlex.split(args), "wget")
+
+
+@pytest.mark.parametrize(
+    "args",
+    ["--max-redirect=0 http://127.0.0.1/", "--max-red 0 -q http://127.0.0.1/", "--version", "-h"],
+)
+def test_wget_without_followed_redirects_passes(args):
+    check_policy("wget", shlex.split(args), "wget")
+
+
+def test_wget_may_follow_redirects_once_external_access_is_allowed(monkeypatch):
+    monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
+    check_policy("wget", ["http://127.0.0.1/"], "wget")
 
 
 def test_curl_may_follow_redirects_once_external_access_is_allowed(monkeypatch):

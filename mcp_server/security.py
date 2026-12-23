@@ -2420,7 +2420,7 @@ def _tar_short_bundles(arg_list: list[str]) -> list[str]:
 
 def _curl_follows_redirects(arg_list: list[str]) -> bool:
     """Whether -L/--location/--location-trusted is in effect and --max-redirs does not cap it at 0."""
-    follows = False
+    follows = several = False
     for arg in arg_list:
         if arg == "--":
             break
@@ -2428,15 +2428,32 @@ def _curl_follows_redirects(arg_list: list[str]) -> bool:
             name = arg[2:].partition("=")[0]
             if len(name) >= 3 and ("location".startswith(name) or "location-trusted".startswith(name)):
                 follows = True
+            if len(name) >= 3 and "next".startswith(name):
+                several = True
         elif arg.startswith("-") and len(arg) > 1:
             for char in arg[1:]:
                 if char == "L":
                     follows = True
+                if char == ":":
+                    several = True
                 if char in _CURL_ALL_VALUE_SHORTS:
                     break
     if not follows:
         return False
+    # --next starts a request with options of its own, so a cap on one says nothing about the others.
+    if several:
+        return True
     limits = _getopt_values(arg_list, shorts="", longs=frozenset({"--max-redirs"}), value_shorts=_CURL_ALL_VALUE_SHORTS)
+    return not (limits and limits[-1] == "0")
+
+
+def _wget_follows_redirects(arg_list: list[str]) -> bool:
+    """wget follows redirects on its own unless the last --max-redirect is 0."""
+    if any(arg in ("-h", "-V", "--help", "--version") for arg in arg_list):
+        return False
+    limits = _getopt_values(
+        arg_list, shorts="", longs=frozenset({"--max-redirect"}), value_shorts=_WGET_ALL_VALUE_SHORTS
+    )
     return not (limits and limits[-1] == "0")
 
 
@@ -5023,10 +5040,17 @@ def check_policy(tool_name: str, arg_list: list[str], binary: str | None = None)
     """Raise ValueError when the invocation is refused by policy."""
     _check_policy_rules(tool_name, arg_list, binary)
     # After the target checks, so an outside host is reported as that rather than as a redirect.
-    if "curl" in (tool_name, binary) and not _allow_external() and _curl_follows_redirects(arg_list):
+    if _allow_external():
+        return
+    if "curl" in (tool_name, binary) and _curl_follows_redirects(arg_list):
         raise ValueError(
             "Blocked by policy: curl: following redirects could leave the checked target (another host or the "
             "metadata address). Request the final URL directly, or add --max-redirs 0."
+        )
+    if "wget" in (tool_name, binary) and _wget_follows_redirects(arg_list):
+        raise ValueError(
+            "Blocked by policy: wget: it follows redirects by default, which could leave the checked target "
+            "(another host or the metadata address). Add --max-redirect=0."
         )
 
 

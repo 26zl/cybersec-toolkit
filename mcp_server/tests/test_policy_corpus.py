@@ -21,7 +21,7 @@ LEGITIMATE: list[tuple[str, str]] = [
     ("curl", '-s -H "Authorization: Bearer abc" http://localhost:8080/api/v2/findings/'),
     ("curl", "--data-raw @literal http://10.10.10.10/x"),
     ("curl", "-sS -o /tmp/page.html http://10.10.10.10/"),
-    ("wget", "-q -O /tmp/index.html http://10.10.10.10/"),
+    ("wget", "-q --max-redirect=0 -O /tmp/index.html http://10.10.10.10/"),
     ("sqlmap", "-u http://10.10.10.10/item?id=1 --batch --dbs"),
     ("sqlmap", "-u http://10.10.10.10/item?id=1 --batch -D app --tables"),
     ("sqlmap", "-u http://10.10.10.10/item?id=1 --batch --technique=BEU --level 3 --risk 2"),
