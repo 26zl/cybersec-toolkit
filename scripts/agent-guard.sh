@@ -341,6 +341,15 @@ except Exception:
     fi
 }
 
+# _valid_json <text> — succeeds when the text parses as JSON.
+_valid_json() {
+    if command -v jq >/dev/null 2>&1; then
+        jq -e . >/dev/null 2>&1 <<< "$1"
+    else
+        python3 -c 'import json, sys; json.loads(sys.stdin.read())' >/dev/null 2>&1 <<< "$1"
+    fi
+}
+
 # _session_id <json> — the client's session id when it sends one, restricted to a
 # safe filename component (it names a per-session marker file).
 _session_id() {
@@ -377,13 +386,18 @@ pre-bash)
     [[ "${CYBERSEC_AGENT_GUARD:-1}" == "0" ]] && allow
     [[ -f "$AUDIT_LOG" ]] || allow              # no MCP server configured; nothing to enforce
 
-    if ! command -v jq >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
-        allow                                   # no JSON reader; never block blindly
-    fi
     input=""
     [[ -t 0 ]] || input=$(cat)
-    cmd=$(_hook_field "$input" .tool_input.command)
-    [[ -n "$cmd" ]] || allow
+    cmd=""
+    unreadable=false
+    if command -v jq >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
+        cmd=$(_hook_field "$input" .tool_input.command)
+        [[ -n "$cmd" ]] || { _valid_json "$input" || unreadable=true; }
+    else
+        unreadable=true
+    fi
+    # Without a readable command, a governed name anywhere in the input counts as one.
+    [[ -n "$cmd" || "$unreadable" == true && -n "$input" ]] || allow
 
     # Retain the static baseline if Python or the repository metadata is unavailable.
     if command -v python3 >/dev/null 2>&1; then
@@ -392,22 +406,30 @@ pre-bash)
         done < <(_registry_commands 2>/dev/null)
     fi
 
-    # Fast path: no governed name anywhere in the command.
     hit=""
-    # A de-quoted copy catches names split by quotes or escapes (nm""ap).
-    plain=${cmd//[\"\'\\]/}
-    for g in "${GOVERNED[@]}"; do
-        [[ "$cmd" == *"$g"* || "$plain" == *"$g"* ]] && { hit="$g"; break; }
-    done
-    [[ -n "$hit" ]] || allow
-
-    hit=""
-    while IFS= read -r word; do
+    if [[ "$unreadable" == true && -z "$cmd" ]]; then
+        raw=" ${input//[^A-Za-z0-9_.-]/ } "
         for g in "${GOVERNED[@]}"; do
-            [[ "$word" == "$g" ]] && { hit="$word"; break 2; }
+            [[ "$raw" == *" $g "* ]] && { hit="$g"; break; }
         done
-    done < <(_command_words "$cmd")
-    [[ -n "$hit" ]] || allow
+        [[ -n "$hit" ]] || allow
+    else
+        # Fast path: no governed name anywhere in the command.
+        # A de-quoted copy catches names split by quotes or escapes (nm""ap).
+        plain=${cmd//[\"\'\\]/}
+        for g in "${GOVERNED[@]}"; do
+            [[ "$cmd" == *"$g"* || "$plain" == *"$g"* ]] && { hit="$g"; break; }
+        done
+        [[ -n "$hit" ]] || allow
+
+        hit=""
+        while IFS= read -r word; do
+            for g in "${GOVERNED[@]}"; do
+                [[ "$word" == "$g" ]] && { hit="$word"; break 2; }
+            done
+        done < <(_command_words "$cmd")
+        [[ -n "$hit" ]] || allow
+    fi
 
     # Has the server been called since this session started?
     marker="$STATE_DIR/guard-session"

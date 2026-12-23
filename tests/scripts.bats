@@ -46,6 +46,51 @@ _run_guarded_nmap() {
     assert_output --partial '"permissionDecision":"deny"'
 }
 
+@test "agent guard denies a governed tool in input it cannot parse" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    run env -u CYBERSEC_AGENT_GUARD XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        bash "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"command":"nmap 192.0.2.10"'
+    assert_success
+    assert_output --partial '"permissionDecision":"deny"'
+}
+
+@test "agent guard allows unparseable input that names no governed tool" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    run env -u CYBERSEC_AGENT_GUARD XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        bash "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"command":"ls -la"'
+    assert_success
+    assert_output ""
+}
+
+@test "agent guard allows valid input without a command" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    run env -u CYBERSEC_AGENT_GUARD XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        bash "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"file_path":"nmap.txt"}}'
+    assert_success
+    assert_output ""
+}
+
+@test "agent guard denies a governed tool when no JSON reader is installed" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    local bin="$TEST_TMPDIR/bin" tool path
+    mkdir -p "$bin"
+    for tool in cat date wc mv find tr; do
+        path=$(command -v "$tool") && ln -s "$path" "$bin/$tool"
+    done
+    run env -u CYBERSEC_AGENT_GUARD PATH="$bin" XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        "$BASH" "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"command":"nmap 192.0.2.10"}}'
+    assert_success
+    assert_output --partial '"permissionDecision":"deny"'
+}
+
 @test "agent guard is not unlocked by an unrelated MCP call" {
     _guard_fixture
     printf '%s\n' \
