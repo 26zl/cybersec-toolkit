@@ -3768,3 +3768,30 @@ _metasploit_key_fixture() {
     [[ "$(cat "$TEST_TMPDIR/bin/tool")" == "new" ]]
     [[ "$(ls "$TEST_TMPDIR/bin")" == "tool" ]]
 }
+
+@test "remove_special_tool foundry removes only links into the Foundry directory" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    export PIPX_BIN_DIR="$TEST_TMPDIR/bin"
+    _builder_home() { printf '%s\n' "$TEST_TMPDIR/home"; }
+    mkdir -p "$PIPX_BIN_DIR" "$TEST_TMPDIR/home/.foundry/bin" "$TEST_TMPDIR/other"
+    : > "$TEST_TMPDIR/home/.foundry/bin/forge"
+    : > "$TEST_TMPDIR/other/cast"
+    ln -s "$TEST_TMPDIR/home/.foundry/bin/forge" "$PIPX_BIN_DIR/forge"
+    ln -s "$TEST_TMPDIR/other/cast" "$PIPX_BIN_DIR/cast"
+    : > "$PIPX_BIN_DIR/anvil"
+
+    run remove_special_tool foundry
+    assert_success
+    [[ ! -e "$PIPX_BIN_DIR/forge" && ! -L "$PIPX_BIN_DIR/forge" ]]
+    [[ -L "$PIPX_BIN_DIR/cast" ]]
+    [[ -f "$PIPX_BIN_DIR/anvil" ]]
+    [[ ! -d "$TEST_TMPDIR/home/.foundry/bin" ]]
+}
+
+@test "pipx setuptools injection uses a range that keeps pkg_resources and has the CVE fix" {
+    run grep -c "setuptools>=78.1.1,<82" "$PROJECT_ROOT/lib/installers.sh" "$PROJECT_ROOT/modules/cracking.sh"
+    [[ "$output" == *"installers.sh:1"* && "$output" == *"cracking.sh:1"* ]]
+    run grep -rn "setuptools<75" "$PROJECT_ROOT/lib" "$PROJECT_ROOT/modules"
+    assert_failure
+}

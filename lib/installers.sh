@@ -441,8 +441,8 @@ install_pipx_batch() {
             if ! "$_venv_dir/bin/python" -m pip --version &>/dev/null; then
                 "$_venv_dir/bin/python" -m ensurepip --default-pip >> "$LOG_FILE" 2>&1 || continue
             fi
-            # Pin setuptools<75: version 75+ removed pkg_resources
-            "$_venv_dir/bin/python" -m pip install -q 'setuptools<75' >> "$LOG_FILE" 2>&1 && _injected=$((_injected + 1))
+            # setuptools 82 dropped pkg_resources; 78.1.1 is the first release past CVE-2025-47273
+            "$_venv_dir/bin/python" -m pip install -q 'setuptools>=78.1.1,<82' >> "$LOG_FILE" 2>&1 && _injected=$((_injected + 1))
         done
         [[ "$_injected" -gt 0 ]] && log_info "Injected setuptools into $_injected pipx venvs (Python $_py_major.$_py_minor compat)"
     fi
@@ -3180,13 +3180,16 @@ remove_special_tool() {
     case "$1" in
         foundry)
             # Installs under the invoking user's home ($HOME is /root under sudo).
-            # The [[ -L ]] guard leaves a real go-installed chisel alone.
+            # Only links that point into that Foundry directory are ours; a go-installed
+            # chisel or another tool's link of the same name stays.
+            _dir="$(_builder_home)/.foundry/bin"
             for _bin in foundryup forge cast anvil chisel; do
-                [[ -L "$PIPX_BIN_DIR/$_bin" ]] && rm -f "$PIPX_BIN_DIR/$_bin" 2>/dev/null
+                if [[ -L "$PIPX_BIN_DIR/$_bin" && "$(readlink "$PIPX_BIN_DIR/$_bin")" == "$_dir/"* ]]; then
+                    rm -f "$PIPX_BIN_DIR/$_bin" 2>/dev/null
+                fi
             done
             # Remove only the toolkit-installed binaries; keep the rest of
             # ~/.foundry (keystores, config) so uninstall never destroys wallets.
-            _dir="$(_builder_home)/.foundry/bin"
             [[ -d "$_dir" ]] && rm -rf "${_dir:?}"
             ;;
         steampipe)

@@ -688,3 +688,55 @@ _pinned_asset_fixture() {
     [[ -L "$PIPX_BIN_DIR/foundryup" ]]
     grep -qx 'track_version foundry special latest' "$CALLS"
 }
+
+@test "networking module presets the wireshark debconf answer before installing packages" {
+    source_libs --installers debian apt
+    source "$PROJECT_ROOT/modules/networking.sh"
+    make_test_tmpdir
+    CALLS="$TEST_TMPDIR/calls"
+    debconf-set-selections() { cat >/dev/null; echo debconf >> "$CALLS"; }
+    install_apt_batch() { echo apt >> "$CALLS"; }
+    install_pipx_batch() { :; }
+    install_go_batch() { :; }
+    install_git_batch() { :; }
+    install_cargo_batch() { :; }
+    install_binary_releases() { :; }
+    install_module_networking
+    [[ "$(head -n1 "$CALLS")" == "debconf" ]]
+}
+
+_patator_fixture() {
+    source_libs --installers debian apt
+    source "$PROJECT_ROOT/modules/cracking.sh"
+    make_test_tmpdir
+    GITHUB_TOOL_DIR="$TEST_TMPDIR/opt"
+    PIPX_BIN_DIR="$TEST_TMPDIR/bin"
+    VERSION_FILE="$TEST_TMPDIR/.versions"
+    mkdir -p "$GITHUB_TOOL_DIR" "$PIPX_BIN_DIR"
+    printf '# schema: 2\n' > "$VERSION_FILE"
+    SKIP_PIPX=false
+    TOTAL_TOOL_FAILURES=0
+    command_exists() { return 1; }
+    install_apt_batch() { :; }
+    install_pipx_batch() { :; }
+    install_go_batch() { :; }
+    install_cargo_batch() { :; }
+    install_git_batch() { :; }
+    build_module_from_source() { :; }
+    _chown_for_builder() { :; }
+    _as_builder() { return 0; }
+    track_version() { printf '%s|%s|%s\n' "$1" "$2" "$3" >> "$TEST_TMPDIR/tracked"; }
+}
+
+@test "cracking module records a patator directory that predates the toolkit as existing" {
+    _patator_fixture
+    mkdir -p "$GITHUB_TOOL_DIR/patator/venv/bin"
+    install_module_cracking
+    grep -qx 'patator|special|existing' "$TEST_TMPDIR/tracked"
+}
+
+@test "cracking module records a patator it created itself as latest" {
+    _patator_fixture
+    install_module_cracking
+    grep -qx 'patator|special|latest' "$TEST_TMPDIR/tracked"
+}
