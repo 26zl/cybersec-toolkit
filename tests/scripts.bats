@@ -2672,3 +2672,34 @@ _skills_fixture() {
     assert_output --partial "already exists"
     [[ ! -e "$victim" ]]
 }
+
+@test "backup warns when there is no configuration to put in the archive" {
+    local test_home="$TEST_TMPDIR/home"
+    mkdir -p "$test_home"
+
+    run env -u SUDO_USER \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_success
+    assert_output --partial "the archive is empty"
+}
+
+@test "backup does not warn about an empty archive when a configuration exists" {
+    local test_home="$TEST_TMPDIR/home"
+    mkdir -p "$test_home/.nmap"
+    printf 'x\n' > "$test_home/.nmap/nmap.conf"
+
+    run env -u SUDO_USER \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_success
+    refute_output --partial "the archive is empty"
+}

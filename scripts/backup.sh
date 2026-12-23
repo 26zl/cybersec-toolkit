@@ -397,6 +397,10 @@ backup_configs() {
         fi
     done
 
+    if [[ -z "$(find "$dest" -mindepth 1 -type f -print -quit 2>/dev/null)" ]]; then
+        log_warn "No tool configuration was found to back up: the archive is empty"
+    fi
+
     # Restore refuses archives holding links or special files, so leave them out.
     local special
     special=$(find "$dest" ! -type f ! -type d 2>/dev/null | wc -l)
