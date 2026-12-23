@@ -148,6 +148,12 @@ def require_git() -> None:
         raise RuntimeError(f"git {MIN_GIT[0]}.{MIN_GIT[1]}+ is required for tree merges, found: {out.strip()}")
 
 
+def escapes_skill(rel: str) -> bool:
+    """A tree path that is absolute, empty-segmented or climbs out would be written outside the skill."""
+    parts = rel.split("/")
+    return rel.startswith("/") or any(part in {"", ".", "..", ".git"} for part in parts) or "\\" in rel
+
+
 def skill_paths(git: Git, commit: str) -> dict[str, list[str]]:
     """Map each skill name to the upstream directories that hold a SKILL.md for it."""
     found: dict[str, list[str]] = {}
@@ -343,6 +349,8 @@ def merge_skill(
     for rel, (mode, oid) in list(theirs.items()):
         if mode not in REGULAR_MODES:
             raise UnsafeSkill(f"upstream {rel} has mode {mode}")
+        if escapes_skill(rel):
+            raise UnsafeSkill(f"upstream path {rel!r} would leave the skill directory")
         if ours.get(rel, ("", ""))[1] == oid:
             continue
         blob = git.blob(oid)

@@ -25,6 +25,7 @@ import _bash_arrays  # noqa: E402
 import _skill_text  # noqa: E402
 import bump_version  # noqa: E402
 import check_model_tools  # noqa: E402
+import revendor_skills  # noqa: E402
 import scan_skills  # noqa: E402
 import validate_agent_docs  # noqa: E402
 import validate_claude_skills  # noqa: E402
@@ -531,6 +532,18 @@ class RevendorTests(unittest.TestCase):
             text=True,
         )  # fmt: skip
         self.assertNotIn("Traceback", proc.stderr)
+
+
+class RevendorPathTests(unittest.TestCase):
+    def test_paths_that_leave_the_skill_are_refused(self) -> None:
+        for rel in ("../x", "a/../../x", "/etc/x", "a//b", "./a", "a/.git/hooks/x", "a\\b"):
+            with self.subTest(rel=rel):
+                self.assertTrue(revendor_skills.escapes_skill(rel))
+
+    def test_ordinary_paths_are_accepted(self) -> None:
+        for rel in ("SKILL.md", "references/api.md", "scripts/run-it.py", "a/b/c.txt", "notes.d/x"):
+            with self.subTest(rel=rel):
+                self.assertFalse(revendor_skills.escapes_skill(rel))
 
 
 class AuditChainTests(unittest.TestCase):

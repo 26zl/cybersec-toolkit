@@ -137,7 +137,8 @@ def _validate_visible_text(skill_dirs: list[Path], errors: list[str]) -> None:
         for path in sorted(p for p in skill_dir.rglob("*") if p.is_file() and not p.is_symlink()):
             try:
                 raw = path.read_bytes()
-            except OSError:
+            except OSError as exc:
+                errors.append(f"{path.relative_to(ROOT)}: cannot be read to check for hidden text ({exc.strerror})")
                 continue
             # Only a recognised data format is skipped; a NUL or an invalid UTF-8 byte must not hide a payload.
             if is_binary(path.name, raw):
@@ -398,7 +399,9 @@ def main() -> int:
             (name, count) for name, count in _section_counts(index_text) if "Adding more skills" not in name
         ]
         section_total = sum(count for _, count in counted_sections)
-        if counted_sections and section_total != len(skill_dirs):
+        if not counted_sections:
+            errors.append(f"{INDEX.relative_to(ROOT)}: no section counts found")
+        elif section_total != len(skill_dirs):
             errors.append(
                 f"{INDEX.relative_to(ROOT)}: section counts sum to {section_total}, found {len(skill_dirs)} skill dirs"
             )

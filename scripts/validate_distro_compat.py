@@ -95,6 +95,10 @@ def validate():
                     print(f"ERROR: chained mapping on {col}: '{debian}' -> '{token}' -> '{target}'")
                     errors += 1
 
+    if line_count == 0:
+        print("ERROR: no entries found")
+        errors += 1
+
     print(f"\ndistro_compat.tsv: {line_count} entries")
     print(f"Errors: {errors}")
 

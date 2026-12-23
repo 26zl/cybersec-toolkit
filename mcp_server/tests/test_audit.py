@@ -1331,3 +1331,12 @@ def test_plain_request_headers_stay_readable():
 
     text = "curl -H 'Content-Type: application/json' -H 'Accept: text/html' http://10.0.0.5/"
     assert redact_credentials(text) == text
+
+
+def test_remote_op_detail_and_dns_error_are_redacted(tmp_path: Path) -> None:
+    from mcp_server.audit import log_dns, log_remote_op
+
+    log_remote_op("test", host="lab", detail="failed: --password hunter2xyz")
+    log_dns("lab.example", False, error="lookup failed for http://u:hunter2xyz@lab.example/")
+    text = (tmp_path / "audit.log").read_text()
+    assert "hunter2xyz" not in text

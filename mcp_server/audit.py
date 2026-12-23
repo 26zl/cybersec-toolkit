@@ -987,7 +987,7 @@ def log_dns(
     if resolved:
         entry["safe"] = safe
     if error:
-        entry["error"] = error
+        entry["error"] = _redact_script_code(error)
     _log(logging.DEBUG, entry)
 
 
@@ -1003,6 +1003,6 @@ def log_remote_op(action: str, host: str = "", detail: str = "") -> None:
             "event": "remote_op",
             "action": action,
             "host": host,
-            "detail": detail,
+            "detail": _redact_script_code(detail),
         },
     )
