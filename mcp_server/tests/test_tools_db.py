@@ -447,6 +447,9 @@ class TestPackageLaunchers:
             ("apt", "zbar-tools", "zbarimg"),
             ("apt", "ewf-tools", "ewfinfo"),
             ("apt", "binutils", "readelf"),
+            ("apt", "gnuradio", "gnuradio-config-info"),
+            ("apt", "hackrf", "hackrf_info"),
+            ("apt", "pngtools", "pnginfo"),
         ],
     )
     def test_package_aliases_select_the_real_cli(self, method, name, binary):
