@@ -1143,3 +1143,25 @@ _ppa_probe() {
     _ppa_probe kali REQUIRE_CHECKSUMS=false
     [ ! -e "$TEST_TMPDIR/ppa_added" ]
 }
+
+@test "a parallel job removes the temp paths it registered when it is terminated" {
+    source_libs debian apt
+    make_test_tmpdir
+    mkdir "$TEST_TMPDIR/parent-owned" "$TEST_TMPDIR/job-owned"
+    _register_cleanup "$TEST_TMPDIR/parent-owned"
+    (
+        _job_scope_begin
+        trap '_job_scope_end' EXIT
+        _register_cleanup "$TEST_TMPDIR/job-owned"
+        : > "$TEST_TMPDIR/job-ready"
+        sleep 3 &
+        wait
+    ) &
+    local job=$!
+    local i
+    for i in $(seq 1 50); do [[ -e "$TEST_TMPDIR/job-ready" ]] && break; sleep 0.1; done
+    kill -TERM "$job"
+    wait "$job" 2>/dev/null || true
+    [[ ! -e "$TEST_TMPDIR/job-owned" ]]
+    [[ -d "$TEST_TMPDIR/parent-owned" ]]
+}

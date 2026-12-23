@@ -1623,7 +1623,8 @@ install_modules() {
         # pipx (parallelized within via global semaphore; one venv per tool)
         if [[ ${#_ALL_PIPX[@]} -gt 0 ]]; then
             (
-                trap '[[ -f "$_fail_dir/pipx.cnt" ]] || echo 1 > "$_fail_dir/pipx.cnt"' EXIT
+                _job_scope_begin
+                trap '[[ -f "$_fail_dir/pipx.cnt" ]] || echo 1 > "$_fail_dir/pipx.cnt"; _job_scope_end' EXIT
                 TOTAL_TOOL_FAILURES=0
                 install_pipx_batch "All modules - Python" "${_ALL_PIPX[@]}"
                 echo "$TOTAL_TOOL_FAILURES" > "$_fail_dir/pipx.cnt"
@@ -1634,7 +1635,8 @@ install_modules() {
         # Go (parallelized within via global semaphore)
         if [[ ${#_ALL_GO[@]} -gt 0 ]]; then
             (
-                trap '[[ -f "$_fail_dir/go.cnt" ]] || echo 1 > "$_fail_dir/go.cnt"' EXIT
+                _job_scope_begin
+                trap '[[ -f "$_fail_dir/go.cnt" ]] || echo 1 > "$_fail_dir/go.cnt"; _job_scope_end' EXIT
                 TOTAL_TOOL_FAILURES=0
                 install_go_batch "All modules - Go" "${_ALL_GO[@]}"
                 echo "$TOTAL_TOOL_FAILURES" > "$_fail_dir/go.cnt"
@@ -1645,7 +1647,8 @@ install_modules() {
         # Cargo (sequential within — registry lock)
         if [[ ${#_ALL_CARGO[@]} -gt 0 ]]; then
             (
-                trap '[[ -f "$_fail_dir/cargo.cnt" ]] || echo 1 > "$_fail_dir/cargo.cnt"' EXIT
+                _job_scope_begin
+                trap '[[ -f "$_fail_dir/cargo.cnt" ]] || echo 1 > "$_fail_dir/cargo.cnt"; _job_scope_end' EXIT
                 TOTAL_TOOL_FAILURES=0
                 install_cargo_batch "All modules - Rust" "${_ALL_CARGO[@]}"
                 echo "$TOTAL_TOOL_FAILURES" > "$_fail_dir/cargo.cnt"
@@ -1656,7 +1659,8 @@ install_modules() {
         # Gems (sequential within — gem dir lock)
         if [[ ${#_ALL_GEMS[@]} -gt 0 ]]; then
             (
-                trap '[[ -f "$_fail_dir/gems.cnt" ]] || echo 1 > "$_fail_dir/gems.cnt"' EXIT
+                _job_scope_begin
+                trap '[[ -f "$_fail_dir/gems.cnt" ]] || echo 1 > "$_fail_dir/gems.cnt"; _job_scope_end' EXIT
                 TOTAL_TOOL_FAILURES=0
                 install_gem_batch "All modules - Ruby" "${_ALL_GEMS[@]}"
                 echo "$TOTAL_TOOL_FAILURES" > "$_fail_dir/gems.cnt"
@@ -1667,7 +1671,8 @@ install_modules() {
         # npm (sequential within — one global prefix, and ensure_node may install Node)
         if [[ ${#_ALL_NPM[@]} -gt 0 ]]; then
             (
-                trap '[[ -f "$_fail_dir/npm.cnt" ]] || echo 1 > "$_fail_dir/npm.cnt"' EXIT
+                _job_scope_begin
+                trap '[[ -f "$_fail_dir/npm.cnt" ]] || echo 1 > "$_fail_dir/npm.cnt"; _job_scope_end' EXIT
                 TOTAL_TOOL_FAILURES=0
                 install_npm_batch "All modules - npm" "${_ALL_NPM[@]}"
                 echo "$TOTAL_TOOL_FAILURES" > "$_fail_dir/npm.cnt"
@@ -1678,7 +1683,8 @@ install_modules() {
         # Git repos (parallelized within via global semaphore)
         if [[ ${#_ALL_GIT[@]} -gt 0 ]]; then
             (
-                trap '[[ -f "$_fail_dir/git.cnt" ]] || echo 1 > "$_fail_dir/git.cnt"' EXIT
+                _job_scope_begin
+                trap '[[ -f "$_fail_dir/git.cnt" ]] || echo 1 > "$_fail_dir/git.cnt"; _job_scope_end' EXIT
                 TOTAL_TOOL_FAILURES=0
                 install_git_batch "All modules - Git" "${_ALL_GIT[@]}"
                 echo "$TOTAL_TOOL_FAILURES" > "$_fail_dir/git.cnt"
@@ -1689,7 +1695,8 @@ install_modules() {
         # Binary releases (parallelized within via global semaphore)
         if [[ ${#_ALL_BINARY[@]} -gt 0 ]]; then
             (
-                trap '[[ -f "$_fail_dir/binary.cnt" ]] || echo 1 > "$_fail_dir/binary.cnt"' EXIT
+                _job_scope_begin
+                trap '[[ -f "$_fail_dir/binary.cnt" ]] || echo 1 > "$_fail_dir/binary.cnt"; _job_scope_end' EXIT
                 TOTAL_TOOL_FAILURES=0
                 install_binary_releases "${_ALL_BINARY[@]}"
                 echo "$TOTAL_TOOL_FAILURES" > "$_fail_dir/binary.cnt"

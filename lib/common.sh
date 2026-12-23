@@ -72,6 +72,19 @@ _CLEANUP_PATHS=()
 
 _register_cleanup() { _CLEANUP_PATHS+=("$1"); }
 
+# Parallel jobs run in subshells whose EXIT trap replaces the inherited cleanup, so their temp
+# paths would survive an interrupt. A job calls _job_scope_begin first and _job_scope_end from
+# its EXIT trap: only paths registered after the begin call belong to it.
+_JOB_CLEAN_FROM=0
+_job_scope_begin() { _JOB_CLEAN_FROM=${#_CLEANUP_PATHS[@]}; }
+_job_scope_end() {
+    local _i
+    for ((_i = _JOB_CLEAN_FROM; _i < ${#_CLEANUP_PATHS[@]}; _i++)); do
+        [[ -e "${_CLEANUP_PATHS[_i]}" ]] && { rm -rf "${_CLEANUP_PATHS[_i]}" 2>/dev/null || true; }
+    done
+    return 0
+}
+
 # _child_pids <pid> — direct children of <pid>, read from /proc (no procps
 # dependency). comm may contain spaces or parens, so parse after the last ')'.
 _child_pids() {

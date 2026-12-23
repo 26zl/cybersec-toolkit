@@ -370,7 +370,8 @@ install_pipx_batch() {
             _wait_for_job_slot
 
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 _report_tool_start "pipx" "$tool"
                 if pipx_install "$tool" >> "$LOG_FILE" 2>&1; then
                     printf 'ok\nlatest\n' > "$_results_dir/$tool"
@@ -610,7 +611,8 @@ install_go_batch() {
             _go_gobin_escaped="$(_escape_single_quoted "$_effective_gobin")"
             _go_tool_escaped="$(_escape_single_quoted "$tool")"
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 _report_tool_start "Go" "$name"
                 # Mark ok only if go install succeeded and (when staged) the binary moved into GOBIN.
                 if _as_builder "GOPATH='$_go_gopath_escaped' GOBIN='$_go_gobin_escaped' $(_builder_cmd go) install $_go_tool_escaped" >> "$LOG_FILE" 2>&1 \
@@ -1361,7 +1363,8 @@ install_git_batch() {
             _wait_for_job_slot
 
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 _report_tool_start "Git" "$name"
                 local is_existing=false
                 [[ -d "$dest/.git" ]] && is_existing=true
@@ -2938,7 +2941,8 @@ install_binary_releases() {
             _wait_for_job_slot
 
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 local _PARALLEL_CHILD=true
                 _report_tool_start "Binary" "$_binary"
                 if download_github_release "$_repo" "$_binary" "$_pattern" "$_dest" "${_archive_binary:-$_binary}" >> "$LOG_FILE" 2>&1; then
