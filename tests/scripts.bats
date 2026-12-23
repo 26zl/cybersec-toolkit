@@ -2629,3 +2629,46 @@ _skills_fixture() {
     assert_failure 2
     assert_output --partial "Unknown argument"
 }
+
+@test "backup does not write through a symlink planted at the log path" {
+    local test_home="$TEST_TMPDIR/home"
+    local backup_dir="$test_home/cybersec_tools_backup"
+    local victim="$TEST_TMPDIR/victim"
+    mkdir -p "$backup_dir"
+    chmod 700 "$backup_dir"
+    ln -s "$victim" "$backup_dir/backup.log"
+
+    run env -u SUDO_USER \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_success
+    [[ ! -e "$victim" ]]
+}
+
+@test "backup refuses a dangling symlink planted at the archive path" {
+    local test_home="$TEST_TMPDIR/home"
+    local backup_dir="$test_home/cybersec_tools_backup"
+    local victim="$TEST_TMPDIR/victim"
+    local mock_bin="$TEST_TMPDIR/bin"
+    mkdir -p "$backup_dir" "$mock_bin"
+    chmod 700 "$backup_dir"
+    printf '#!/bin/sh\necho 20200101_000000\n' > "$mock_bin/date"
+    chmod +x "$mock_bin/date"
+    ln -s "$victim" "$backup_dir/backup_20200101_000000.tar.gz"
+
+    run env -u SUDO_USER \
+        PATH="$mock_bin:$PATH" \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_failure
+    assert_output --partial "already exists"
+    [[ ! -e "$victim" ]]
+}

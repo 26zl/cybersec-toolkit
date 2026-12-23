@@ -68,7 +68,8 @@ _init_backup_storage() {
     _chown_backup_dir || return 1
     # Append, not truncate: a cron schedule keeps the history of earlier runs.
     # shellcheck disable=SC2034  # LOG_FILE is read by lib/common.sh logging
-    if { : >> "$BACKUP_DIR/backup.log"; } 2>/dev/null; then
+    # A link planted at the log path would be written (and chmod-ed) through.
+    if [[ ! -L "$BACKUP_DIR/backup.log" ]] && { : >> "$BACKUP_DIR/backup.log"; } 2>/dev/null; then
         chmod 600 "$BACKUP_DIR/backup.log" 2>/dev/null || true
         LOG_FILE="$BACKUP_DIR/backup.log"
     else
@@ -508,10 +509,13 @@ cmd_backup() {
     _require_crypto_deps
     _init_backup_storage || exit 1
     log_info "Creating backup..."
-    if [[ -e "$BACKUP_PATH" || -e "$BACKUP_PATH.tar.gz" || -e "$BACKUP_PATH.tar.gz.enc" ]]; then
+    # -L as well as -e: a dangling link passes -e, and tar/openssl would write through it.
+    local _dest
+    for _dest in "$BACKUP_PATH" "$BACKUP_PATH.tar.gz" "$BACKUP_PATH.tar.gz.enc" "$BACKUP_PATH.tar.gz.enc.hmac"; do
+        [[ -e "$_dest" || -L "$_dest" ]] || continue
         log_error "Backup destination already exists for timestamp $TIMESTAMP"
         exit 1
-    fi
+    done
     if ! ensure_dir "$BACKUP_PATH"; then
         log_error "Failed to create backup staging directory"
         exit 1
