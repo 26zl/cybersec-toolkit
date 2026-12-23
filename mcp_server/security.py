@@ -466,7 +466,7 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
         (re.compile(r"lua_script:", re.IGNORECASE), "tshark: lua_script extension (command execution)"),
     ],
     "tcpdump": [
-        (re.compile(r"^-z$"), "tcpdump: -z postrotate command execution"),
+        (re.compile(r"^-[ADefhHIKlLnNOpqStUvxX#]*z"), "tcpdump: -z postrotate command execution"),
         (re.compile(r"^--postrotate-command(?:$|=)"), "tcpdump: postrotate command execution"),
     ],
     "radare2": _R2_BLOCKED_FLAGS,
@@ -506,6 +506,8 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
         # -T/--upload-file sends an arbitrary host file to the URL (file read → exfil).
         (re.compile(r"^-T"), "curl: -T uploads an arbitrary host file"),
         (re.compile(r"^--upload-file(?:$|=)"), "curl: --upload-file reads an arbitrary host file"),
+        (re.compile(r"^--unix-socket(?:$|=)"), "curl: unix sockets reach local services such as docker.sock"),
+        (re.compile(r"^--abstract-unix-socket(?:$|=)"), "curl: unix sockets reach local services such as docker.sock"),
     ],
     "wget": [
         (re.compile(r"^-i"), "wget: URL list from file bypasses target validation"),
@@ -2116,8 +2118,10 @@ def _write_path_candidates(path: str) -> tuple[str, ...]:
     norm = _normalize_write_path(path)
     if norm is None:
         return ()
-    resolved = os.path.realpath(norm)
-    return (norm,) if resolved == norm else (norm, resolved)
+    # Without normpath first: ``link/../x`` names the parent of what ``link`` points at.
+    resolved = {os.path.realpath(norm), os.path.realpath(os.path.join(os.getcwd(), os.path.expanduser(path)))}
+    resolved.discard(norm)
+    return (norm, *sorted(resolved))
 
 
 def _working_roots() -> tuple[str, ...]:
@@ -2434,10 +2438,18 @@ def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> 
         longs=frozenset({"--data", "--data-binary", "--data-ascii", "--data-urlencode"}),
         value_shorts=_CURL_ALL_VALUE_SHORTS,
     ):
-        # @path, or name@path for --data-urlencode; @- is stdin, not a host file.
-        ref = value.split("@", 1)[1] if "@" in value else ""
+        # Only a leading @ names a file; @- is stdin, not a host file.
+        ref = value[1:] if value.startswith("@") else ""
         if ref and ref != "-":
             raise ValueError("Blocked by policy: curl: @file data reads an arbitrary host file")
+    for i, arg in enumerate(arg_list):
+        # --data-urlencode also reads name@path, where the first of "=" and "@" decides.
+        option, sep, value = arg.partition("=")
+        if len(option) >= 8 and "--data-urlencode".startswith(option):
+            if not sep and i + 1 < len(arg_list):
+                value = arg_list[i + 1]
+            if re.match(r"^[^=@]*@(?!-$)", value):
+                raise ValueError("Blocked by policy: curl: @file data reads an arbitrary host file")
     for value in _getopt_values(arg_list, shorts="", longs=frozenset({"--json"}), value_shorts=_CURL_ALL_VALUE_SHORTS):
         if value.startswith("@") and value != "@-":
             raise ValueError("Blocked by policy: curl: --json @file reads an arbitrary host file")
@@ -2947,6 +2959,24 @@ def _file_operands(arg_list: list[str], value_flags: frozenset[str]) -> list[str
     return operands
 
 
+_OPENSSL_WRITE_OPTIONS = frozenset(
+    {
+        "out",
+        "keyout",
+        "writerand",
+        "sess_out",
+        "keylogfile",
+        "CAserial",
+        "certout",
+        "chainout",
+        "extracertsout",
+        "cacertsout",
+        "newkeyout",
+        "csr_out",
+    }
+)
+
+
 def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) -> None:
     """Block file-mutating invocations that target a sensitive destination.
 
@@ -3001,6 +3031,12 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
                     "--trace",
                     "--trace-ascii",
                     "--output-dir",
+                    "--libcurl",
+                    "--stderr",
+                    "--etag-save",
+                    "--hsts",
+                    "--alt-svc",
+                    "--ssl-sessions",
                 }
             ),
         ):
@@ -3050,7 +3086,7 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
             elif match and i + 1 < len(arg_list):
                 _raise_sensitive_write(name, arg_list[i + 1])
             option, sep, value = arg.partition("=")
-            if option == "--output-filename":
+            if option in {"--output-filename", "--pcap"}:
                 if sep:
                     _raise_sensitive_write(name, value)
                 elif i + 1 < len(arg_list):
@@ -3058,7 +3094,8 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
         return
 
     if name in ("tcpdump", "tshark"):
-        for dest in _flag_values(arg_list, short_flags=frozenset({"-w"}), long_flags=frozenset()):
+        value_shorts = "BcCEFGijMmQrsTVWyzZ" if name == "tcpdump" else "abBcCdeEfFHiJjKMNoOrRsStTuXyYzZ"
+        for dest in _getopt_values(arg_list, shorts="w", longs=frozenset(), value_shorts=value_shorts):
             _raise_sensitive_write(name, dest)
         return
 
@@ -3144,19 +3181,18 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
         return
 
     if name == "openssl":
-        for dest in _flag_values(
-            arg_list,
-            short_flags=frozenset({"-out", "-keyout", "-writerand"}),
-        ):
-            _raise_sensitive_write(name, dest)
+        # openssl reads -opt and --opt alike, and takes -opt=value as well as -opt value.
+        for i, arg in enumerate(arg_list):
+            option, sep, value = arg.lstrip("-").partition("=") if arg.startswith("-") else ("", "", "")
+            if option in _OPENSSL_WRITE_OPTIONS:
+                if sep:
+                    _raise_sensitive_write(name, value)
+                elif i + 1 < len(arg_list):
+                    _raise_sensitive_write(name, arg_list[i + 1])
         return
 
     if name in {"gpg", "age"}:
-        for dest in _flag_values(
-            arg_list,
-            short_flags=frozenset({"-o"}),
-            long_flags=frozenset({"--output"}),
-        ):
+        for dest in _getopt_values(arg_list, shorts="o", longs=frozenset({"--output"}), value_shorts="ruzRVwWiI"):
             _raise_sensitive_write(name, dest)
         return
 
@@ -3167,11 +3203,11 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
 
     if name in {"convert", "magick"}:
         positionals = [arg for arg in arg_list if not arg.startswith("-")]
-        if positionals:
-            _raise_sensitive_write(name, positionals[-1])
-        for flag, dest in zip(arg_list, arg_list[1:]):
-            if flag == "-write":
-                _raise_sensitive_write(name, dest)
+        destinations = positionals[-1:] + [dest for flag, dest in zip(arg_list, arg_list[1:]) if flag == "-write"]
+        for dest in destinations:
+            _raise_sensitive_write(name, dest)
+            # ``png:/etc/cron.d/x`` names the output coder, then the file.
+            _raise_sensitive_write(name, re.sub(r"^[A-Za-z0-9]{1,10}:(?!//)", "", dest))
         return
 
     if name == "exiftool":
@@ -3298,9 +3334,23 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
                 _raise_sensitive_write(name, dest)
         return
 
-    if name == "yq" and any(arg in {"-i", "--inplace"} for arg in arg_list):
-        for path in (arg for arg in arg_list if not arg.startswith("-")):
-            _raise_sensitive_write(name, path)
+    if name == "yq":
+        if any(
+            arg == "--split-exp" or arg.startswith("--split-exp=") or re.match(r"^-[A-Za-z]*s", arg) for arg in arg_list
+        ):
+            raise ValueError(
+                "Blocked by policy: yq: -s/--split-exp writes files named by an expression that cannot be checked"
+            )
+        if any(arg in {"-i", "--inplace"} for arg in arg_list):
+            for path in (arg for arg in arg_list if not arg.startswith("-")):
+                _raise_sensitive_write(name, path)
+        return
+
+    if name not in SYSTEM_UTILITIES:
+        for destination in _flag_values(
+            arg_list, short_flags=frozenset({"-o"}), long_flags=_GENERIC_OUTPUT_LONG_OPTIONS
+        ):
+            _raise_sensitive_write(name, destination)
 
 
 # Tracers whose command line names a program to execute.
@@ -3830,6 +3880,11 @@ def _check_gdb_execution_commands(arg_list: list[str]) -> None:
         if not arg.startswith("-"):
             continue
         name, sep, command = arg.lstrip("-").partition("=")
+        # gdb reads options with getopt_long_only: one dash, any unambiguous prefix.
+        if name in {"x", "ix"} or (
+            len(name) >= 2 and any(option.startswith(name) for option in ("command", "init-command"))
+        ):
+            raise ValueError("Blocked by policy: gdb: command file execution")
         if name not in {"ex", "iex"} and not (
             len(name) >= 2 and any(option.startswith(name) for option in ("eval-command", "init-eval-command"))
         ):
@@ -4229,7 +4284,22 @@ def _check_takajo_policy(arg_list: list[str]) -> None:
             _raise_sensitive_write("takajo", value)
 
 
+_LDD_SYSTEM_ROOTS = ("/bin", "/sbin", "/lib", "/lib32", "/lib64", "/usr")
+
+
+def _check_ldd_policy(arg_list: list[str]) -> None:
+    """ldd runs the program it inspects (its own interpreter included), so only system binaries qualify."""
+    for operand in (arg for arg in arg_list if not arg.startswith("-")):
+        real = os.path.realpath(os.path.join(os.getcwd(), os.path.expanduser(operand)))
+        if not any(real == root or real.startswith(root + os.sep) for root in _LDD_SYSTEM_ROOTS):
+            raise ValueError(
+                "Blocked by policy: ldd executes the file it inspects; use readelf -d or objdump -p on "
+                "files outside the system directories"
+            )
+
+
 _ARGUMENT_POLICIES: dict[str, Callable[[list[str]], None]] = {
+    "ldd": _check_ldd_policy,
     "ssldump": _check_ssldump_policy,
     "pst-utils": _check_readpst_policy,
     "readpst": _check_readpst_policy,
@@ -4457,6 +4527,10 @@ _GIT_OUTPUT_LONG_OPTIONS = frozenset(
         "--outfile",
         "--outFile",
     }
+)
+# Output options of registry tools that no tool-specific branch above reads.
+_GENERIC_OUTPUT_LONG_OPTIONS = _GIT_OUTPUT_LONG_OPTIONS | frozenset(
+    {"--out", "-output", "--pcap", "--pot", "--potfile-path", "--debug-log", "-debug-log", "--json-export"}
 )
 _GIT_OUTPUT_SHORT_OPTIONS: dict[str, frozenset[str]] = {
     "LaZagne": frozenset({"-output"}),
