@@ -124,6 +124,7 @@ class TestRemoteHostConfig:
         assert "BatchMode=yes" in args
         assert "ConnectTimeout=10" in args
         assert "StrictHostKeyChecking=accept-new" in args
+        assert {"ForwardAgent=no", "ClearAllForwardings=yes", "PermitLocalCommand=no"} <= set(args)
         assert "-p" in args
         assert "2222" in args
         assert "-i" in args

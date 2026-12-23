@@ -64,6 +64,13 @@ _SSH_BASE_OPTIONS = [
     "ConnectTimeout=10",
     "-o",
     "StrictHostKeyChecking=accept-new",
+    # Nothing from the user's ssh config may forward an agent or port, or run a local command.
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "PermitLocalCommand=no",
 ]
 
 
