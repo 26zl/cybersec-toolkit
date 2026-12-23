@@ -3692,3 +3692,79 @@ sys.exit(0 if len(hits) == 1 else 1)
     [[ -d "$repo/venv/existing-deps" ]]
     [[ "$_SETUP_GIT_DEP_WARN" == true ]]
 }
+
+# install_metasploit must count every failed repo-key check, or the run reports success
+
+_metasploit_key_fixture() {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    LOG_FILE="$TEST_TMPDIR/log"
+    IS_DOCKER=true
+    PKG_MANAGER=apt
+    TOTAL_TOOL_FAILURES=0
+    command_exists() { return 1; }
+    pkg_install() { return 1; }
+    _start_spinner() { :; }
+    _stop_spinner() { :; }
+    curl() {
+        local out
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        printf 'key\n' > "$out"
+    }
+}
+
+@test "install_metasploit counts a repo key with an unexpected fingerprint as a failure" {
+    _metasploit_key_fixture
+    gpg() { printf 'pub:-:4096:1:AAAA\nfpr:::::::::0000000000000000000000000000000000000000:\n'; }
+    local rc=0
+    install_metasploit || rc=$?
+    [[ $rc -eq 1 ]]
+    [[ "$TOTAL_TOOL_FAILURES" -eq 1 ]]
+}
+
+@test "install_metasploit counts a repo key that is not a single key as a failure" {
+    _metasploit_key_fixture
+    gpg() { :; }
+    local rc=0
+    install_metasploit || rc=$?
+    [[ $rc -eq 1 ]]
+    [[ "$TOTAL_TOOL_FAILURES" -eq 1 ]]
+}
+
+@test "install_metasploit counts an empty repo key download as a failure" {
+    _metasploit_key_fixture
+    curl() {
+        local out
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        : > "$out"
+    }
+    local rc=0
+    install_metasploit || rc=$?
+    [[ $rc -eq 1 ]]
+    [[ "$TOTAL_TOOL_FAILURES" -eq 1 ]]
+}
+
+@test "_install_staged_bin keeps the installed binary when the copy fails part-way" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    mkdir -p "$TEST_TMPDIR/stage" "$TEST_TMPDIR/bin"
+    printf 'old\n' > "$TEST_TMPDIR/bin/tool"
+    printf 'new\n' > "$TEST_TMPDIR/stage/tool"
+    install() { local last="${*: -1}"; printf 'trunc' > "$last"; return 1; }
+    run _install_staged_bin "$TEST_TMPDIR/stage/tool" "$TEST_TMPDIR/bin/tool"
+    assert_failure
+    [[ "$(cat "$TEST_TMPDIR/bin/tool")" == "old" ]]
+    [[ -e "$TEST_TMPDIR/stage/tool" ]]
+    [[ -z "$(ls "$TEST_TMPDIR/bin" | grep -v '^tool$')" ]]
+}
+
+@test "_install_staged_bin replaces an existing binary on success" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    mkdir -p "$TEST_TMPDIR/stage" "$TEST_TMPDIR/bin"
+    printf 'old\n' > "$TEST_TMPDIR/bin/tool"
+    printf 'new\n' > "$TEST_TMPDIR/stage/tool"
+    _install_staged_bin "$TEST_TMPDIR/stage/tool" "$TEST_TMPDIR/bin/tool"
+    [[ "$(cat "$TEST_TMPDIR/bin/tool")" == "new" ]]
+    [[ "$(ls "$TEST_TMPDIR/bin")" == "tool" ]]
+}

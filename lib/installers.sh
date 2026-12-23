@@ -531,7 +531,21 @@ install_ctf_venv() {
 _install_staged_bin() {
     local src="$1" dest="$2"
     [[ -f "$src" && ! -L "$src" ]] || return 1
-    install -m 0755 -- "$src" "$dest" && rm -f -- "$src"
+    _install_file_atomic 0755 "$src" "$dest" && rm -f -- "$src"
+}
+
+# _install_file_atomic MODE SRC DEST — write beside DEST and rename over it, so a copy that
+# fails part-way (disk full, interrupt) leaves the previous DEST intact, not a truncated one.
+_install_file_atomic() {
+    local mode="$1" src="$2" dest="$3" tmp
+    [[ -d "$dest" ]] && return 1
+    tmp="${dest}.new.$$"
+    rm -f -- "$tmp"
+    if install -m "$mode" -- "$src" "$tmp" && mv -f -- "$tmp" "$dest"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
 }
 
 install_go_batch() {
@@ -2295,7 +2309,7 @@ WRAPPER
             return 1
         fi
     else
-        if ! mkdir -p "$dest_dir" || ! install -m 755 "$found" "$dest_dir/$binary" 2>>"$LOG_FILE"; then
+        if ! mkdir -p "$dest_dir" || ! _install_file_atomic 755 "$found" "$dest_dir/$binary" 2>>"$LOG_FILE"; then
             log_error "Failed to install $binary into $dest_dir"
             rm -rf "$tmp_dir"
             return 1
@@ -3025,6 +3039,7 @@ install_metasploit() {
             if [[ ! -s "$_tmp_key" ]]; then
                 log_error "Metasploit GPG key download produced empty file"
                 rm -f "$_tmp_key"
+                TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
                 return 1
             fi
             # Verify GPG key fingerprint before trusting
@@ -3042,12 +3057,14 @@ install_metasploit() {
             if [[ -z "$_fp" ]]; then
                 log_error "Could not extract a single Metasploit GPG key fingerprint — skipping repo setup"
                 rm -f "$_tmp_key"
+                TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
                 return 1
             fi
             # Rapid7's key since 2025-06-23, the one rapid7/metasploit-omnibus msfupdate.erb also embeds.
             if [[ "$_fp" != "97B32012EA1176F053727A95C048F0B49DEEC457" ]]; then
                 log_error "Metasploit GPG key fingerprint mismatch (got: $_fp) — refusing to trust"
                 rm -f "$_tmp_key"
+                TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
                 return 1
             fi
             gpg --dearmor < "$_tmp_key" 2>/dev/null > "$_keyring"
