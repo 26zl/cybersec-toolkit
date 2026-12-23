@@ -3795,3 +3795,34 @@ _metasploit_key_fixture() {
     run grep -rn "setuptools<75" "$PROJECT_ROOT/lib" "$PROJECT_ROOT/modules"
     assert_failure
 }
+
+_rustup_fixture() {
+    source_libs --installers debian apt
+    source "$PROJECT_ROOT/lib/shared.sh"
+    make_test_tmpdir
+    REQUIRE_CHECKSUMS=false SUDO_USER="" SKIP_SOURCE=false SKIP_CARGO=false LOG_FILE=/dev/null
+    SYS_ARCH=amd64
+    CALLS="$TEST_TMPDIR/calls"
+    command_exists() { return 1; }
+    compgen() { return 1; }
+    curl() { echo "curl $*" >> "$CALLS"; return 1; }
+    _as_builder() { echo "builder $1" >> "$CALLS"; return 0; }
+}
+
+@test "ensure_cargo installs a pinned rustup-init and never fetches sh.rustup.rs on x86_64" {
+    _rustup_fixture
+    _download_pinned() { echo "pinned $1 $2" >> "$CALLS"; : > "$3"; }
+    run ensure_cargo
+    grep -q "^pinned https://static.rust-lang.org/rustup/archive/${RUSTUP_INIT_VERSION}/x86_64-unknown-linux-gnu/rustup-init ${RUSTUP_INIT_SHA256_X86_64}$" "$CALLS"
+    grep -q "^builder '.*' -y$" "$CALLS"
+    ! grep -q "sh.rustup.rs" "$CALLS"
+}
+
+@test "ensure_cargo does not run rustup-init whose hash does not match" {
+    _rustup_fixture
+    _download_pinned() { echo "pinned $1" >> "$CALLS"; return 1; }
+    run ensure_cargo
+    assert_failure
+    ! grep -q "^builder" "$CALLS"
+    ! grep -q "sh.rustup.rs" "$CALLS"
+}
