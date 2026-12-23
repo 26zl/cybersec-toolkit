@@ -433,8 +433,13 @@ ensure_cargo() {
 
     log_info "Installing Rust toolchain via rustup..."
 
-    local _rustup_tmp _ru_triple="" _ru_sha=""
-    _rustup_tmp=$(mktemp); _register_cleanup "$_rustup_tmp"
+    # rustup-init picks its mode from its own file name, so the pinned build must be called
+    # rustup-init; the directory is readable and searchable by the build user (_as_builder drops root).
+    local _rustup_dir _rustup_tmp _ru_triple="" _ru_sha=""
+    _rustup_dir=$(mktemp -d) || return 1
+    _register_cleanup "$_rustup_dir"
+    chmod 755 "$_rustup_dir"
+    _rustup_tmp="$_rustup_dir/rustup-init"
     # A pinned rustup-init (hashes published next to each build on static.rust-lang.org) is
     # preferred; musl and other architectures fall back to the sh.rustup.rs script.
     if ! compgen -G '/lib/ld-musl-*' >/dev/null 2>&1; then
@@ -463,7 +468,7 @@ ensure_cargo() {
         # cargo moved — drop the memoised resolution (_builder_cmd)
         _BUILDER_CMD_CACHE=()
     fi
-    rm -f "$_rustup_tmp"
+    rm -rf "$_rustup_dir"
 
     if command_exists cargo; then
         log_success "Rust toolchain installed"

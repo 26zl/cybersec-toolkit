@@ -3814,7 +3814,7 @@ _rustup_fixture() {
     _download_pinned() { echo "pinned $1 $2" >> "$CALLS"; : > "$3"; }
     run ensure_cargo
     grep -q "^pinned https://static.rust-lang.org/rustup/archive/${RUSTUP_INIT_VERSION}/x86_64-unknown-linux-gnu/rustup-init ${RUSTUP_INIT_SHA256_X86_64}$" "$CALLS"
-    grep -q "^builder '.*' -y$" "$CALLS"
+    grep -q "^builder '.*/rustup-init' -y$" "$CALLS"
     ! grep -q "sh.rustup.rs" "$CALLS"
 }
 
