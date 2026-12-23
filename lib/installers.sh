@@ -1515,10 +1515,11 @@ _gh_api_cache_cleanup() {
 # Uses a shared lock file so parallel subshells don't all retry simultaneously
 # when the 60 req/hr unauthenticated limit is hit.
 # Usage: _gh_api_get "https://api.github.com/repos/owner/repo/releases/latest"
-# Outputs the response body. Returns 1 on failure.
+# Outputs the response body, so every message goes to stderr: callers parse stdout as JSON.
+# Returns 1 on failure.
 _gh_api_get() {
     local url="$1"
-    _setup_curl_opts   # lazy, idempotent: build _CURL_OPTS on first network use
+    _setup_curl_opts >&2   # lazy, idempotent: build _CURL_OPTS on first network use
     _gh_api_cache_init
 
     # Cache key: sanitize URL to filename
@@ -1544,7 +1545,7 @@ _gh_api_get() {
         if [[ "$_reset_ts" -gt "$_now" ]]; then
             _wait_secs=$((_reset_ts - _now + 2))  # +2s safety margin
             [[ "$_wait_secs" -gt 120 ]] && _wait_secs=120
-            log_debug "_gh_api_get: rate-limited, waiting ${_wait_secs}s (reset at $_reset_ts)"
+            log_debug "_gh_api_get: rate-limited, waiting ${_wait_secs}s (reset at $_reset_ts)" >&2
             sleep "$_wait_secs"
         fi
     fi
@@ -1582,11 +1583,11 @@ _gh_api_get() {
             [[ "$_attempt" -ge 3 ]] && break
 
             if [[ "$_attempt" -eq 1 ]]; then
-                log_warn "GitHub API rate limit hit — waiting ${_wait}s before retry (attempt $_attempt/3)..."
+                log_warn "GitHub API rate limit hit — waiting ${_wait}s before retry (attempt $_attempt/3)..." >&2
                 [[ "$_GH_TOKEN_SET" != "true" ]] && \
-                    log_warn "Tip: export GITHUB_TOKEN=ghp_... to raise the limit from 60 to 5000 requests/hour"
+                    log_warn "Tip: export GITHUB_TOKEN=ghp_... to raise the limit from 60 to 5000 requests/hour" >&2
             else
-                log_debug "_gh_api_get: rate limit retry attempt $_attempt/3 — waiting ${_wait}s"
+                log_debug "_gh_api_get: rate limit retry attempt $_attempt/3 — waiting ${_wait}s" >&2
             fi
 
             sleep "$_wait"
@@ -1599,7 +1600,7 @@ _gh_api_get() {
     rm -f "$tmp_headers"
 
     if [[ "$http_code" != "200" ]]; then
-        log_debug "_gh_api_get: HTTP $http_code for $url$(_disk_hint)"
+        log_debug "_gh_api_get: HTTP $http_code for $url$(_disk_hint)" >&2
         rm -f "$tmp_body"
         return 1
     fi
@@ -1609,7 +1610,7 @@ _gh_api_get() {
 
     # Validate JSON before caching (guards against empty/HTML responses on 200)
     if ! python3 -c "import json,sys; json.load(sys.stdin)" < "$tmp_body" 2>/dev/null; then
-        log_debug "_gh_api_get: invalid JSON response for $url"
+        log_debug "_gh_api_get: invalid JSON response for $url" >&2
         rm -f "$tmp_body"
         return 1
     fi

@@ -534,7 +534,7 @@ if [[ "$SKIP_BINARY" == "false" ]]; then
         local api_url="https://api.github.com/repos/$repo/releases/latest"
         local latest_tag=""
         local _api_response=""
-        _api_response=$(_gh_api_get "$api_url" 2>/dev/null) || true
+        _api_response=$(_gh_api_get "$api_url") || true
         latest_tag=$(echo "$_api_response" \
             | python3 -c "import json,sys; print(json.load(sys.stdin).get('tag_name',''))" 2>/dev/null)
 

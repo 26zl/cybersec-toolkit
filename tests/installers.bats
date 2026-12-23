@@ -3458,6 +3458,58 @@ EOF
     [[ "$(wc -l < "$TEST_TMPDIR/sleeps" | tr -d ' ')" == "1" ]]
 }
 
+@test "_gh_api_get keeps the rate-limit warning out of the JSON it returns" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    _gh_api_cache_init
+    _CURL_OPTS_DONE=true; _CURL_OPTS=(-sSL); _GH_TOKEN_SET=false
+    curl() {
+        local out=""
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        echo x >> "$TEST_TMPDIR/curl_calls"
+        if [[ "$(wc -l < "$TEST_TMPDIR/curl_calls" | tr -d ' ')" == "1" ]]; then printf 403; return 0; fi
+        printf '{"ok":true}' > "$out"
+        printf 200
+    }
+    sleep() { :; }
+    local body
+    body=$(_gh_api_get "https://api.github.com/repos/x/y" 2>"$TEST_TMPDIR/err")
+    [[ "$body" == '{"ok":true}' ]]
+    grep -q "rate limit hit" "$TEST_TMPDIR/err"
+}
+
+@test "_gh_api_get returns nothing on a 404 in verbose mode, so the prerelease fallback runs" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    _gh_api_cache_init
+    _CURL_OPTS_DONE=true; _CURL_OPTS=(-sSL); _GH_TOKEN_SET=true
+    VERBOSE=true
+    curl() { printf 404; }
+    local body
+    body=$(_gh_api_get "https://api.github.com/repos/x/y" 2>"$TEST_TMPDIR/err") || true
+    [[ -z "$body" ]]
+    grep -q "HTTP 404" "$TEST_TMPDIR/err"
+}
+
+@test "_gh_api_get keeps the gh token notice out of the JSON it returns" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    _gh_api_cache_init
+    unset GITHUB_TOKEN
+    _CURL_OPTS_DONE=false
+    gh() { echo dummy-token; }
+    curl() {
+        local out=""
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        printf '{"ok":true}' > "$out"
+        printf 200
+    }
+    local body
+    body=$(_gh_api_get "https://api.github.com/repos/x/y" 2>"$TEST_TMPDIR/err")
+    [[ "$body" == '{"ok":true}' ]]
+    grep -q "token from gh CLI" "$TEST_TMPDIR/err"
+}
+
 @test "_gh_api_get does not sleep after the final failed attempt" {
     source_libs --installers debian apt
     make_test_tmpdir
