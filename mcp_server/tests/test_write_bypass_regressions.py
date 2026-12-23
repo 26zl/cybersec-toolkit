@@ -108,3 +108,38 @@ def test_parent_step_after_symlink_is_resolved_from_the_link_target(tmp_path, mo
     with pytest.raises(ValueError, match="Blocked by policy"):
         check_policy("tee", [f"{link}/../.config/autostart/x"], "tee")
     check_policy("tee", [str(tmp_path / "out.txt")], "tee")
+
+
+FOLLOWING_REDIRECTS = [
+    "-L http://127.0.0.1/",
+    "-sL http://127.0.0.1/",
+    "--location http://127.0.0.1/",
+    "--loc http://127.0.0.1/",
+    "--location-trusted -u a:b http://127.0.0.1/",
+    "-L --max-redirs 5 http://127.0.0.1/",
+    "-L --max-redirs 0 --max-redirs 3 http://127.0.0.1/",
+]
+
+
+@pytest.mark.parametrize("args", FOLLOWING_REDIRECTS)
+def test_curl_refuses_redirect_following_while_targets_are_restricted(args):
+    with pytest.raises(ValueError, match="redirects"):
+        check_policy("curl", shlex.split(args), "curl")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "-L --max-redirs 0 http://127.0.0.1/",
+        "-s http://127.0.0.1/",
+        "-o /tmp/l.txt http://127.0.0.1/",
+        "-d L http://127.0.0.1/",
+    ],
+)
+def test_curl_without_followed_redirects_passes(args):
+    check_policy("curl", shlex.split(args), "curl")
+
+
+def test_curl_may_follow_redirects_once_external_access_is_allowed(monkeypatch):
+    monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
+    check_policy("curl", shlex.split("-L http://127.0.0.1/"), "curl")

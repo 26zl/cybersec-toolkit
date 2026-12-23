@@ -612,7 +612,7 @@ class TestAuditCrashSafety:
 class TestRecordSize:
     def test_huge_free_form_values_are_capped_with_a_digest(self, tmp_path: Path) -> None:
         huge = "\U0001f600" * 90_000
-        log_execution(tool_name="curl", args=f"-H 'X: {huge}' 10.0.0.5", exit_code=0, command="curl")
+        log_execution(tool_name="curl", args=f"-H 'Accept: {huge}' 10.0.0.5", exit_code=0, command="curl")
         line = (tmp_path / "audit.log").read_text().splitlines()[-1]
         assert len(line) < 64 * 1024
         record = json.loads(line)
@@ -1309,3 +1309,25 @@ class TestProtectiveSwitches:
         monkeypatch.setenv("CYBERSEC_MCP_ALLOW_SCRIPTS", "1")
         assert _allow_external() is True
         assert _allow_scripts() is True
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "curl -H 'X-Session: abcdef123' http://10.0.0.5/",
+        'curl --header "X-Foo-Auth: abcdef123" http://10.0.0.5/',
+        "curl --header=X-Session:abcdef123 http://10.0.0.5/",
+        "curl -sH 'X-Session: abcdef123' http://10.0.0.5/",
+    ],
+)
+def test_any_custom_request_header_value_is_redacted(command):
+    from mcp_server.audit import redact_credentials
+
+    assert "abcdef123" not in redact_credentials(command)
+
+
+def test_plain_request_headers_stay_readable():
+    from mcp_server.audit import redact_credentials
+
+    text = "curl -H 'Content-Type: application/json' -H 'Accept: text/html' http://10.0.0.5/"
+    assert redact_credentials(text) == text

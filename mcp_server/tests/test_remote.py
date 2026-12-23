@@ -500,3 +500,34 @@ class TestCheckSshConnectionCancellationAndTimeout:
 
         assert result["success"] is True
         assert seen[0] == expected
+
+
+class TestOwnMachineUnderHostSandbox:
+    @pytest.mark.parametrize("hostname", ["localhost", "127.0.0.1", "127.1", "2130706433", "::1", "0.0.0.0"])
+    def test_add_refuses_this_machine_while_sandbox_is_on(
+        self, remote_config: RemoteHostConfig, monkeypatch: pytest.MonkeyPatch, hostname: str
+    ) -> None:
+        monkeypatch.setenv("CYBERSEC_LOCAL_SANDBOX", "1")
+        with pytest.raises(ValueError, match="host sandbox"):
+            remote_config.add_host("me", hostname, user="u")
+
+    def test_add_allows_this_machine_without_the_sandbox(
+        self, remote_config: RemoteHostConfig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CYBERSEC_LOCAL_SANDBOX", "0")
+        remote_config.add_host("me", "127.0.0.1", user="u")
+
+    def test_add_allows_another_private_machine_while_sandbox_is_on(
+        self, remote_config: RemoteHostConfig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CYBERSEC_LOCAL_SANDBOX", "1")
+        remote_config.add_host("lab", "10.255.255.254", user="u")
+
+    def test_an_already_stored_entry_is_refused_when_used(
+        self, remote_config: RemoteHostConfig, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("CYBERSEC_LOCAL_SANDBOX", "0")
+        remote_config.add_host("me", "localhost", user="u")
+        monkeypatch.setenv("CYBERSEC_LOCAL_SANDBOX", "1")
+        with pytest.raises(ValueError, match="host sandbox"):
+            remote_config.get_ssh_base_args("me")

@@ -3387,7 +3387,7 @@ class TestTextUtilityWriteGuard:
             ("tar", ["-xf", "a.tar", "--dir=out"]),
             ("wget", ["--output-doc=page.html", "http://10.0.0.5/x"]),
             ("gpg", ["--outp", "plain.txt", "--decrypt", "a.gpg"]),
-            ("curl", ["-sLo", "page.html", "http://10.0.0.5/x"]),
+            ("curl", ["-sLo", "page.html", "--max-redirs", "0", "http://10.0.0.5/x"]),
             ("curl", ["-sS", "-X", "POST", "-H", "Accept: text/plain", "-d", "a=b", "http://10.0.0.5/x"]),
             ("curl", ["-sXPOST", "-HAccept:text/plain", "http://10.0.0.5/x"]),
             ("wget", ["-qO", "page.html", "http://10.0.0.5/x"]),
@@ -3769,7 +3769,7 @@ class TestPolicyVariants:
             ["-oKey.pem", "http://127.0.0.1/"],
             ["-cTmp.jar", "http://127.0.0.1/"],
             ["-DTrace.txt", "http://127.0.0.1/"],
-            ["-sLoFd.bin", "http://127.0.0.1/"],
+            ["-sLoFd.bin", "--max-redirs", "0", "http://127.0.0.1/"],
         ],
     )
     def test_curl_benign_allowed(self, offline, args) -> None:

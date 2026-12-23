@@ -14,6 +14,8 @@ Git wrappers normally inherit the execution working directory so relative input/
 
 Network classification drives preflight target checks, alongside each tool's argument policy. It is not a complete inventory of every connection an upstream program can make. `CYBERSEC_MCP_ALLOW_EXTERNAL=1` is an explicit external-scope opt-in; the sandbox firewall still provides the network boundary. See [SANDBOX.md](SANDBOX.md).
 
+While external targets are refused, `curl` does not follow redirects (`-L`, `--location`, `--location-trusted`): a redirect from an approved address could lead to another host or the cloud metadata address, which the preflight never saw. Request the final URL directly, or pass `--max-redirs 0`.
+
 A registered CLI route can require a separate opt-in. `usbkill` and `nipe` expose their complete functionality after their individual host-control switches are enabled; listing either CLI never enables that switch.
 
 ## Tools that run other programs

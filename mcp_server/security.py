@@ -2418,6 +2418,28 @@ def _tar_short_bundles(arg_list: list[str]) -> list[str]:
     return bundles
 
 
+def _curl_follows_redirects(arg_list: list[str]) -> bool:
+    """Whether -L/--location/--location-trusted is in effect and --max-redirs does not cap it at 0."""
+    follows = False
+    for arg in arg_list:
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            name = arg[2:].partition("=")[0]
+            if len(name) >= 3 and ("location".startswith(name) or "location-trusted".startswith(name)):
+                follows = True
+        elif arg.startswith("-") and len(arg) > 1:
+            for char in arg[1:]:
+                if char == "L":
+                    follows = True
+                if char in _CURL_ALL_VALUE_SHORTS:
+                    break
+    if not follows:
+        return False
+    limits = _getopt_values(arg_list, shorts="", longs=frozenset({"--max-redirs"}), value_shorts=_CURL_ALL_VALUE_SHORTS)
+    return not (limits and limits[-1] == "0")
+
+
 def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> None:
     """Block curl options that read a host file into the request or load a config.
 
@@ -4998,6 +5020,17 @@ def _pipeline_args_for_audit(tool_name: str, args: str) -> str:
 
 
 def check_policy(tool_name: str, arg_list: list[str], binary: str | None = None) -> None:
+    """Raise ValueError when the invocation is refused by policy."""
+    _check_policy_rules(tool_name, arg_list, binary)
+    # After the target checks, so an outside host is reported as that rather than as a redirect.
+    if "curl" in (tool_name, binary) and not _allow_external() and _curl_follows_redirects(arg_list):
+        raise ValueError(
+            "Blocked by policy: curl: following redirects could leave the checked target (another host or the "
+            "metadata address). Request the final URL directly, or add --max-redirs 0."
+        )
+
+
+def _check_policy_rules(tool_name: str, arg_list: list[str], binary: str | None = None) -> None:
     """Enforce execution policy on the resolved arguments.
 
     Raises ValueError if the command violates policy.

@@ -20,7 +20,7 @@ LEGITIMATE: list[tuple[str, str]] = [
     ("curl", "-sk --max-time 10 -I https://192.168.1.10/"),
     ("curl", '-s -H "Authorization: Bearer abc" http://localhost:8080/api/v2/findings/'),
     ("curl", "--data-raw @literal http://10.10.10.10/x"),
-    ("curl", "-sSL -o /tmp/page.html http://10.10.10.10/"),
+    ("curl", "-sS -o /tmp/page.html http://10.10.10.10/"),
     ("wget", "-q -O /tmp/index.html http://10.10.10.10/"),
     ("sqlmap", "-u http://10.10.10.10/item?id=1 --batch --dbs"),
     ("sqlmap", "-u http://10.10.10.10/item?id=1 --batch -D app --tables"),
