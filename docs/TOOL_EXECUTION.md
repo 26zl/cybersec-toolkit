@@ -16,6 +16,8 @@ Network classification drives preflight target checks, alongside each tool's arg
 
 While external targets are refused, `curl` and `wget` may not follow redirects: a redirect from an approved address could lead to another host or the cloud metadata address, which the preflight never saw. `curl` is refused with `-L`, `--location` or `--location-trusted` unless `--max-redirs 0` caps it; `wget` follows redirects by default, so it needs `--max-redirect=0`. Request the final URL directly.
 
+Some programs accept one option in several spellings, or choose a file themselves. `run_tool` then asks for the plain form: `ssh-keygen` needs `-f FILE` when it creates or changes a file, `tar` needs `--force-local` or a leading `./` for a local archive with a colon in its name, and `curl` long options must be in lower case. The refusal says what to change.
+
 A registered CLI route can require a separate opt-in. `usbkill` and `nipe` expose their complete functionality after their individual host-control switches are enabled; listing either CLI never enables that switch.
 
 ## Tools that run other programs
