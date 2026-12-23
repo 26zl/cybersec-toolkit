@@ -9,6 +9,7 @@ import {
   appendTail,
   assertImageCurrent,
   assertImagePresent,
+  assertScopeNetwork,
   assertVmBoundary,
   assertWorkspaceUsable,
   buildExecEnv,
@@ -560,4 +561,12 @@ test('appendTail keeps the trailing window of streamed output', () => {
   assert.equal(appendTail('', 'abc', 4), 'abc');
   assert.equal(appendTail('abc', 'de', 4), 'bcde');
   assert.equal(appendTail('', 'abcdef', 3), 'def');
+});
+
+test('assertScopeNetwork refuses a scope on a shared network namespace', () => {
+  assert.throws(() => assertScopeNetwork('host', true), /cannot be enforced/);
+  assert.throws(() => assertScopeNetwork('container:other', true), /cannot be enforced/);
+  assertScopeNetwork('host', false);
+  assertScopeNetwork('labnet', true);
+  assertScopeNetwork(undefined, true);
 });
