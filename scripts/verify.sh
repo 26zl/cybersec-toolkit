@@ -305,8 +305,8 @@ check_build() {
         return 0
     elif [[ -d "$dir" ]]; then
         # Directory exists — check for build artifacts (case-insensitive name, .so libs, or any executable in bin/)
-        if find "$dir" -maxdepth 3 -type f \( -iname "$name" -o -name "*.so" -o -name "afl-fuzz" \) -executable 2>/dev/null | grep -q . \
-           || find "$dir/bin" -maxdepth 1 -type f -executable 2>/dev/null | grep -q .; then
+        if grep -q . < <(find "$dir" -maxdepth 3 -type f \( -iname "$name" -o -name "*.so" -o -name "afl-fuzz" \) -executable 2>/dev/null) \
+           || grep -q . < <(find "$dir/bin" -maxdepth 1 -type f -executable 2>/dev/null); then
             TOTAL_FOUND=$((TOTAL_FOUND + 1))
             vlog_success "$name — built at $dir"
             return 0
@@ -847,7 +847,7 @@ if command_exists docker; then
         IFS='|' read -r _docker_img _docker_label <<< "$_docker_entry"
         grep -qxF "$_docker_label" <<< "$_docker_tracked" || continue
         TOTAL_CHECKED=$((TOTAL_CHECKED + 1))
-        if docker images "${_docker_img%%:*}" -q 2>/dev/null | grep -q .; then
+        if [[ -n "$(docker images "${_docker_img%%:*}" -q 2>/dev/null)" ]]; then
             TOTAL_FOUND=$((TOTAL_FOUND + 1))
             vlog_success "$_docker_label ($_docker_img) — Docker image present"
         else

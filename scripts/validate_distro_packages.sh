@@ -62,7 +62,7 @@ resolve_bulk() {
 # any name apt has heard of, so a candidate is required; a virtual name counts only with a
 # single provider, the one case apt-get resolves on its own.
 apt_installable() {
-    apt-cache policy "$1" 2>/dev/null | grep -q '^  Candidate: [^(]' && return 0
+    grep -q '^  Candidate: [^(]' < <(apt-cache policy "$1" 2>/dev/null) && return 0
     [[ $(apt-cache showpkg "$1" 2>/dev/null | sed -n '/^Reverse Provides:/,$p' \
         | tail -n +2 | awk 'NF {print $1}' | sort -u | wc -l) -eq 1 ]]
 }

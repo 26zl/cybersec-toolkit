@@ -389,7 +389,7 @@ backup_configs() {
         fi
         if [[ -e "$src" ]]; then
             if ! ensure_dir "$dest/$category" \
-                || ! cp -r -- "$src" "$dest/$category/" 2>/dev/null; then
+                || ! cp -R -- "$src" "$dest/$category/" 2>/dev/null; then
                 log_warn "Failed to back up: $src"
                 failed=$((failed + 1))
             fi
@@ -435,7 +435,7 @@ _restore_tree() {
     local backup="$parent/.cybersec-restore.$$.bak.$base"
     rm -rf -- "$staged" "$backup" 2>/dev/null || true
 
-    if ! cp -r -- "$source" "$staged" 2>/dev/null; then
+    if ! cp -R -- "$source" "$staged" 2>/dev/null; then
         log_warn "Failed to restore: $label"
         rm -rf -- "$staged" 2>/dev/null || true
         return 1
@@ -678,7 +678,7 @@ cmd_restore() {
 
     log_info "Extracting backup..."
     local -a _tar_safe=(-xzf)
-    if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    if grep -q 'GNU tar' < <(tar --version 2>/dev/null); then
         _tar_safe=(--no-same-owner --no-same-permissions -xzf)
     fi
     if ! tar "${_tar_safe[@]}" "$tar_file" -C "$extract_dir"; then
@@ -697,7 +697,7 @@ cmd_restore() {
     # whole backup root — old backups did not always keep them under encrypted/.
     # A current .tar.gz.enc archive is encrypted whole; *.enc inside it are user files.
     if [[ "$backup_file" != *.tar.gz.enc ]] \
-        && find "$restore_root" -name "*.enc" -print -quit 2>/dev/null | grep -q .; then
+        && grep -q . < <(find "$restore_root" -name "*.enc" -print -quit 2>/dev/null); then
         log_info "Legacy encrypted files found — decrypting..."
         # Legacy archives kept them under encrypted/<category>/<dir>/, mirroring the plain layout.
         _legacy_src="$restore_root"
