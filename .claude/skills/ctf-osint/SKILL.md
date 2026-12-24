@@ -3,7 +3,7 @@ name: ctf-osint
 description: Provides open source intelligence techniques for CTF challenges. Use when gathering information from public sources, social media, geolocation, DNS records, username enumeration, reverse image search, Google dorking, Wayback Machine, Tor relays, FEC filings, or identifying unknown data like hashes and coordinates.
 source: ljagiello/ctf-skills
 license: MIT
-upstream_commit: 20d182d9377f0467830f314bb0f843cae4dbf55e
+upstream_commit: b616f89fcc3ffe8a40fbb086429a3db2a3df0b32
 compatibility: Requires filesystem-based agent (Claude Code or similar) with bash, Python 3, and internet access for OSINT lookups.
 metadata:
   user-invocable: "false"

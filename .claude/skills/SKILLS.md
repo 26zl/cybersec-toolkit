@@ -67,7 +67,7 @@ Per-category decision trees + tool ordering.
 
 ## ljagiello/ctf-skills — CTF solving workflow (8)
 
-MIT — see `LICENSE-ctf-skills-MIT`. Source: <https://github.com/ljagiello/ctf-skills>, commit `20d182d9377f0467830f314bb0f843cae4dbf55e`.
+MIT — see `LICENSE-ctf-skills-MIT`. Source: <https://github.com/ljagiello/ctf-skills>, commit `b616f89fcc3ffe8a40fbb086429a3db2a3df0b32`.
 
 Upstream also ships `ctf-crypto`, `ctf-forensics`, `ctf-pwn` and `ctf-web`; those names stay the project's own CTF methodology skills above, and `scripts/update-skills.sh` keeps them out of this source.
 
@@ -134,7 +134,7 @@ Use these only for authorized security research, training, CTF/lab work, or scop
 
 ## Trail of Bits — code audit & vulnerability research (14)
 
-CC-BY-SA 4.0 — see `LICENSE-CC-BY-SA-4.0`. Source: <https://github.com/trailofbits/skills>, commit `149d7b21f4067765b82e67029730b42d228ef4b4`. `insecure-defaults` is kept at commit `cfe5d7b1619e47fb5b38b7e2561dad7e5f1e89af`: upstream has since replaced the skill with a plugin command.
+CC-BY-SA 4.0 — see `LICENSE-CC-BY-SA-4.0`. Source: <https://github.com/trailofbits/skills>, commit `c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5`. `insecure-defaults` is kept at commit `cfe5d7b1619e47fb5b38b7e2561dad7e5f1e89af`: upstream has since replaced the skill with a plugin command.
 
 | Skill | What it does |
 | --- | --- |
@@ -155,7 +155,7 @@ CC-BY-SA 4.0 — see `LICENSE-CC-BY-SA-4.0`. Source: <https://github.com/trailof
 
 ## mukul975/Anthropic-Cybersecurity-Skills (community project) — operational how-tos (754)
 
-Apache 2.0 — see `LICENSE-Apache-2.0`. Source: <https://github.com/mukul975/Anthropic-Cybersecurity-Skills>, commit `54a798831d2266a3ca61ce68a7acb80b81160d57`. 754 of the upstream skills are vendored here as local Claude Code skills; `scripts/update-skills.sh` lists the upstream skills that are not. Each skill maps to MITRE ATT&CK / D3FEND / NIST CSF.
+Apache 2.0 — see `LICENSE-Apache-2.0`. Source: <https://github.com/mukul975/Anthropic-Cybersecurity-Skills>, commit `87435c9b130524649ac81fbc06a886d074600ba5`. 754 of the upstream skills are vendored here as local Claude Code skills; `scripts/update-skills.sh` lists the upstream skills that are not. Each skill maps to MITRE ATT&CK / D3FEND / NIST CSF.
 
 Subdomain coverage:
 

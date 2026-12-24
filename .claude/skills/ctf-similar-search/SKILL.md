@@ -3,7 +3,7 @@ name: ctf-similar-search
 description: Searches for similar CTF challenge writeups using Tavily API for search and content extraction. Use when the user requests finding related challenges, when solve-challenge has failed multiple times and needs reference solutions, or when first identifying a challenge type and seeking examples.
 source: ljagiello/ctf-skills
 license: MIT
-upstream_commit: 20d182d9377f0467830f314bb0f843cae4dbf55e
+upstream_commit: b616f89fcc3ffe8a40fbb086429a3db2a3df0b32
 compatibility: Requires filesystem-based agent (Claude Code or similar) with bash and Python 3 with requests and tavily packages.
 metadata:
   user-invocable: "true"
