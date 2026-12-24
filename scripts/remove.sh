@@ -370,7 +370,7 @@ if [[ "$DRY_RUN" == "true" ]]; then
         for _docker_entry in "${ALL_DOCKER_IMAGES[@]}"; do
             IFS='|' read -r _docker_img _docker_label <<< "$_docker_entry"
             _removable "$_docker_label" || continue
-            docker images "${_docker_img%%:*}" -q 2>/dev/null | grep -q . && _plan "Docker image" "$_docker_img"
+            [[ -n "$(docker images "${_docker_img%%:*}" -q 2>/dev/null)" ]] && _plan "Docker image" "$_docker_img"
         done
     fi
     if [[ "$_plan_full" == "true" && -f "$_VERSIONS_FILE" ]]; then
@@ -813,7 +813,7 @@ fi
 
 # NetExec (pipx from git, tracked as nxc — installed outside ENTERPRISE_PIPX, modules/enterprise.sh)
 if should_remove "enterprise" && command_exists pipx && _toolkit_installed nxc; then
-    if pipx list --short 2>/dev/null | grep -qi '^netexec '; then
+    if grep -qi '^netexec ' < <(pipx list --short 2>/dev/null); then
         log_info "Removing NetExec (pipx)..."
         if pipx_remove netexec >> "$LOG_FILE" 2>&1; then
             REMOVED_TOOLS+=(nxc)
@@ -847,7 +847,7 @@ if should_remove "cracking" && _removable patator; then
         _remove_counted patator "venv: patator" remove_special_tool patator
     fi
     # Installs predating the venv switch put patator under pipx — clean those too
-    if command_exists pipx && pipx list --short 2>/dev/null | grep -qi '^patator '; then
+    if command_exists pipx && grep -qi '^patator ' < <(pipx list --short 2>/dev/null); then
         log_info "Removing patator (pipx)..."
         if pipx_remove patator >> "$LOG_FILE" 2>&1; then
             log_success "Removed pipx: patator"
@@ -905,7 +905,7 @@ if command_exists docker && [[ ${#REMOVE_MODULES[@]} -eq ${#ALL_MODULES[@]} ]]; 
     for _docker_entry in "${ALL_DOCKER_IMAGES[@]}"; do
         IFS='|' read -r _docker_img _docker_label <<< "$_docker_entry"
         _removable "$_docker_label" || continue
-        if docker images "${_docker_img%%:*}" -q 2>/dev/null | grep -q .; then
+        if [[ -n "$(docker images "${_docker_img%%:*}" -q 2>/dev/null)" ]]; then
             docker rmi "$_docker_img" >> "$LOG_FILE" 2>&1 && \
                 log_success "Removed Docker: $_docker_label" || true
         fi

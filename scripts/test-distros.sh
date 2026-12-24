@@ -188,5 +188,5 @@ for d in "${WANT[@]}"; do
 done
 echo
 echo "Full logs copied to: ./test-distros-logs/"
-rm -rf "$REPO/test-distros-logs"; cp -r "$OUT" "$REPO/test-distros-logs"
+rm -rf "$REPO/test-distros-logs"; cp -R "$OUT" "$REPO/test-distros-logs"
 exit "$overall"

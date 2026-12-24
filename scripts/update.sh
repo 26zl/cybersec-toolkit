@@ -322,7 +322,7 @@ if [[ "$SKIP_GIT" == "false" ]]; then
             # user's locale (git translates it, which would mark every repo updated).
             if pull_output=$(_as_builder "LC_ALL=C git $_GIT_STALL_OPTS -C '$_dir_escaped' pull" 2>>"$LOG_FILE"); then
                 _git_tree_ready=true
-                if echo "$pull_output" | grep -q "Already up to date"; then
+                if grep -q "Already up to date" <<< "$pull_output"; then
                     log_debug "Already latest: $name"
                     GIT_SKIPPED=$((GIT_SKIPPED + 1))
                 else
@@ -382,7 +382,7 @@ if [[ "$SKIP_GEMS" == "false" ]]; then
             for _gem in "${ALL_GEMS[@]}"; do
                 if ! _version_known "$_gem" || _is_preexisting "$_gem"; then
                     log_debug "Skipping gem $_gem (not installed by the toolkit)"
-                elif echo "$installed_gems" | grep -q "^${_gem} "; then
+                elif grep -q "^${_gem} " <<< "$installed_gems"; then
                     GEMS_TO_UPDATE+=("$_gem")
                 else
                     log_debug "Skipping gem $_gem (not installed)"
@@ -461,7 +461,7 @@ if [[ "$SKIP_CARGO" == "false" ]]; then
                 cargo_output=""
                 _upd_crate_esc="$(_escape_single_quoted "$crate")"
                 if cargo_output=$(_cargo_install "$(_builder_cmd cargo)" "$_upd_crate_esc" 2>&1); then
-                    if echo "$cargo_output" | grep -q "already installed"; then
+                    if grep -q "already installed" <<< "$cargo_output"; then
                         log_debug "Already latest: $crate"
                         CARGO_LATEST=$((CARGO_LATEST + 1))
                     else
@@ -474,7 +474,7 @@ if [[ "$SKIP_CARGO" == "false" ]]; then
                     fi
                 else
                     # cargo install exits non-zero for "already installed" on some versions
-                    if echo "$cargo_output" | grep -q "already installed"; then
+                    if grep -q "already installed" <<< "$cargo_output"; then
                         log_debug "Already latest: $crate"
                         CARGO_LATEST=$((CARGO_LATEST + 1))
                     else
@@ -534,7 +534,7 @@ if [[ "$SKIP_BINARY" == "false" ]]; then
         local api_url="https://api.github.com/repos/$repo/releases/latest"
         local latest_tag=""
         local _api_response=""
-        _api_response=$(_gh_api_get "$api_url" 2>/dev/null) || true
+        _api_response=$(_gh_api_get "$api_url") || true
         latest_tag=$(echo "$_api_response" \
             | python3 -c "import json,sys; print(json.load(sys.stdin).get('tag_name',''))" 2>/dev/null)
 
@@ -729,7 +729,7 @@ if [[ "$SKIP_DOCKER" == "false" ]]; then
             IFS='|' read -r _docker_img _docker_label <<< "$_docker_entry"
             # Only images this toolkit pulled; a user's own copy of the same image is theirs.
             _version_known "$_docker_label" && ! _is_preexisting "$_docker_label" || continue
-            if docker images "${_docker_img%%:*}" -q 2>/dev/null | grep -q .; then
+            if [[ -n "$(docker images "${_docker_img%%:*}" -q 2>/dev/null)" ]]; then
                 if docker pull "$_docker_img" >> "$LOG_FILE" 2>&1; then
                     log_success "Updated Docker: $_docker_label"
                     DOCKER_UPDATED=$((DOCKER_UPDATED + 1))
@@ -784,7 +784,7 @@ else
             _src_state="failed"
             _src_stashed=false
             if _pull_out=$(_as_builder "LC_ALL=C git $_GIT_STALL_OPTS -C '$_bdir_escaped' pull" 2>>"$LOG_FILE"); then
-                if echo "$_pull_out" | grep -q "Already up to date"; then _src_state="skip"; else _src_state="changed"; fi
+                if grep -q "Already up to date" <<< "$_pull_out"; then _src_state="skip"; else _src_state="changed"; fi
             elif _git_safe_reset_to_remote "$_bdir" "$LOG_FILE"; then
                 log_debug "Updated $_bname to upstream with local edits preserved"
                 _src_state="changed"

@@ -46,6 +46,51 @@ _run_guarded_nmap() {
     assert_output --partial '"permissionDecision":"deny"'
 }
 
+@test "agent guard denies a governed tool in input it cannot parse" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    run env -u CYBERSEC_AGENT_GUARD XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        bash "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"command":"nmap 192.0.2.10"'
+    assert_success
+    assert_output --partial '"permissionDecision":"deny"'
+}
+
+@test "agent guard allows unparseable input that names no governed tool" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    run env -u CYBERSEC_AGENT_GUARD XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        bash "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"command":"ls -la"'
+    assert_success
+    assert_output ""
+}
+
+@test "agent guard allows valid input without a command" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    run env -u CYBERSEC_AGENT_GUARD XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        bash "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"file_path":"nmap.txt"}}'
+    assert_success
+    assert_output ""
+}
+
+@test "agent guard denies a governed tool when no JSON reader is installed" {
+    _guard_fixture
+    : > "$CYBERSEC_MCP_AUDIT_LOG"
+    local bin="$TEST_TMPDIR/bin" tool path
+    mkdir -p "$bin"
+    for tool in cat date wc mv find tr; do
+        path=$(command -v "$tool") && ln -s "$path" "$bin/$tool"
+    done
+    run env -u CYBERSEC_AGENT_GUARD PATH="$bin" XDG_STATE_HOME="$XDG_STATE_HOME" \
+        CYBERSEC_MCP_AUDIT_LOG="$CYBERSEC_MCP_AUDIT_LOG" CYBERSEC_AGENT_GUARD_NOW="$CYBERSEC_AGENT_GUARD_NOW" \
+        "$BASH" "$PROJECT_ROOT/scripts/agent-guard.sh" pre-bash <<< '{"tool_input":{"command":"nmap 192.0.2.10"}}'
+    assert_success
+    assert_output --partial '"permissionDecision":"deny"'
+}
+
 @test "agent guard is not unlocked by an unrelated MCP call" {
     _guard_fixture
     printf '%s\n' \
@@ -2583,4 +2628,78 @@ _skills_fixture() {
     run bash "$PROJECT_ROOT/scripts/test-distros.sh" --bogus
     assert_failure 2
     assert_output --partial "Unknown argument"
+}
+
+@test "backup does not write through a symlink planted at the log path" {
+    local test_home="$TEST_TMPDIR/home"
+    local backup_dir="$test_home/cybersec_tools_backup"
+    local victim="$TEST_TMPDIR/victim"
+    mkdir -p "$backup_dir"
+    chmod 700 "$backup_dir"
+    ln -s "$victim" "$backup_dir/backup.log"
+
+    run env -u SUDO_USER \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_success
+    [[ ! -e "$victim" ]]
+}
+
+@test "backup refuses a dangling symlink planted at the archive path" {
+    local test_home="$TEST_TMPDIR/home"
+    local backup_dir="$test_home/cybersec_tools_backup"
+    local victim="$TEST_TMPDIR/victim"
+    local mock_bin="$TEST_TMPDIR/bin"
+    mkdir -p "$backup_dir" "$mock_bin"
+    chmod 700 "$backup_dir"
+    printf '#!/bin/sh\necho 20200101_000000\n' > "$mock_bin/date"
+    chmod +x "$mock_bin/date"
+    ln -s "$victim" "$backup_dir/backup_20200101_000000.tar.gz"
+
+    run env -u SUDO_USER \
+        PATH="$mock_bin:$PATH" \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_failure
+    assert_output --partial "already exists"
+    [[ ! -e "$victim" ]]
+}
+
+@test "backup warns when there is no configuration to put in the archive" {
+    local test_home="$TEST_TMPDIR/home"
+    mkdir -p "$test_home"
+
+    run env -u SUDO_USER \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_success
+    assert_output --partial "the archive is empty"
+}
+
+@test "backup does not warn about an empty archive when a configuration exists" {
+    local test_home="$TEST_TMPDIR/home"
+    mkdir -p "$test_home/.nmap"
+    printf 'x\n' > "$test_home/.nmap/nmap.conf"
+
+    run env -u SUDO_USER \
+        HOME="$test_home" \
+        PREFIX="$TEST_TMPDIR/prefix" \
+        TERMUX_VERSION=1 \
+        BACKUP_PASSPHRASE="test-only-passphrase" \
+        bash "$PROJECT_ROOT/scripts/backup.sh" backup
+
+    assert_success
+    refute_output --partial "the archive is empty"
 }

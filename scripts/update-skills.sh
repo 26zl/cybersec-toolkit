@@ -209,8 +209,8 @@ upstream_health() {
     slug="${url#https://github.com/}"
     local -a auth=()
     [[ -n "${GITHUB_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
-    if curl -fsS --max-time 20 ${auth[@]+"${auth[@]}"} "https://api.github.com/repos/$slug" 2>/dev/null \
-        | grep -Eq '"archived":[[:space:]]*true'; then
+    if grep -Eq '"archived":[[:space:]]*true' \
+        < <(curl -fsS --max-time 20 ${auth[@]+"${auth[@]}"} "https://api.github.com/repos/$slug" 2>/dev/null); then
       echo "  ARCHIVED: upstream repository is archived"
       attention=1
     fi

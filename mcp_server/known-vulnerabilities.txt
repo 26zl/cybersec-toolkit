@@ -1,4 +1,6 @@
 # Known vulnerabilities to ignore in pip-audit.
 # Each line is a CVE/PYSEC ID. Remove entries once a fixed version is available.
 #
-# (none currently)
+# Pillow ImageMath integer divide/modulo crash (GHSA-rr9w-vmjp-9cg9). No patched release exists and
+# the toolkit never calls ImageMath. Remove once Pillow releases a version above 13.0.0.
+CVE-2026-137940

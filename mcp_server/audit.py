@@ -126,6 +126,17 @@ _SENSITIVE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1" + _REDACTED,
     ),
+    # Any request header given with -H/--header except a short list of plainly harmless ones:
+    # session and API headers come in names no list can anticipate (X-Session, X-Foo-Auth).
+    (
+        re.compile(
+            r"((?:(?<![\w-])-[A-Za-z]{0,6}H|--header)[\s=]+['\"]?)(?!(?:Content-Type|Content-Length|Accept(?:-[A-Za-z]+)?"
+            r"|User-Agent|Host|Connection|Cache-Control|Origin|Referer|X-Requested-With)\s*:)"
+            r"([A-Za-z0-9_-]+\s*:)(?!\s*\[REDACTED\])(\s*)[^'\"\r\n]+",
+            re.IGNORECASE,
+        ),
+        r"\1\2\3" + _REDACTED,
+    ),
     # HTTP cookie headers
     (
         re.compile(r"((?:Set-)?Cookie\s*:\s*)(?!\[REDACTED\])[^\r\n\"']+", re.IGNORECASE),
@@ -976,7 +987,7 @@ def log_dns(
     if resolved:
         entry["safe"] = safe
     if error:
-        entry["error"] = error
+        entry["error"] = _redact_script_code(error)
     _log(logging.DEBUG, entry)
 
 
@@ -992,6 +1003,6 @@ def log_remote_op(action: str, host: str = "", detail: str = "") -> None:
             "event": "remote_op",
             "action": action,
             "host": host,
-            "detail": detail,
+            "detail": _redact_script_code(detail),
         },
     )

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import os
 import re
 import shlex
+import socket
 import sys
 import tempfile
 import time
@@ -23,6 +25,7 @@ _parent = str(Path(__file__).resolve().parent.parent)
 if _parent not in sys.path:
     sys.path.insert(0, _parent)
 
+from mcp_server import local_sandbox as _local_sandbox  # noqa: E402
 from mcp_server import security as _security  # noqa: E402
 from mcp_server.sanitize import sanitize_output  # noqa: E402
 
@@ -64,7 +67,46 @@ _SSH_BASE_OPTIONS = [
     "ConnectTimeout=10",
     "-o",
     "StrictHostKeyChecking=accept-new",
+    # Nothing from the user's ssh config may forward an agent or port, or run a local command.
+    "-o",
+    "ForwardAgent=no",
+    "-o",
+    "ClearAllForwardings=yes",
+    "-o",
+    "PermitLocalCommand=no",
 ]
+
+
+def _is_this_machine(hostname: str) -> bool:
+    """Whether *hostname* is, or resolves to, an address of this machine (loopback, wildcard or an interface)."""
+    try:
+        infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return False
+    for family, _type, _proto, _canon, sockaddr in infos:
+        try:
+            address = ipaddress.ip_address(str(sockaddr[0]).partition("%")[0])
+        except ValueError:
+            continue
+        if address.is_loopback or address.is_unspecified:
+            return True
+        # Binding only succeeds for an address that belongs to one of this machine's interfaces.
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as probe:
+                probe.bind((str(address), 0))
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def _refuse_own_machine_under_sandbox(hostname: str) -> None:
+    if _local_sandbox.enabled() and _is_this_machine(hostname):
+        raise ValueError(
+            "Blocked by policy: this address belongs to the machine the host sandbox protects; an ssh login "
+            "to it would run commands outside the sandbox. Use a different machine, or run the server "
+            "without CYBERSEC_LOCAL_SANDBOX."
+        )
 
 
 def _validate_host_entry(name: str, entry: Any) -> None:
@@ -205,6 +247,7 @@ class RemoteHostConfig:
             raise ValueError(f"Hostname contains invalid characters: {hostname!r}")
         if not _SAFE_USER_RE.match(user.strip()):
             raise ValueError(f"Username contains invalid characters: {user!r}")
+        _refuse_own_machine_under_sandbox(hostname.strip())
 
         entry: dict[str, Any] = {
             "hostname": hostname.strip(),
@@ -267,6 +310,8 @@ class RemoteHostConfig:
                 f"Blocked by policy: remote host '{name}' is not in a private/local "
                 "network range. Set CYBERSEC_MCP_ALLOW_EXTERNAL=1 to allow external hosts."
             )
+
+        _refuse_own_machine_under_sandbox(hostname)
 
         args = list(_SSH_BASE_OPTIONS)
         args += ["-p", str(host["port"])]

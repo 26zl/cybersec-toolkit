@@ -370,7 +370,8 @@ install_pipx_batch() {
             _wait_for_job_slot
 
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 _report_tool_start "pipx" "$tool"
                 if pipx_install "$tool" >> "$LOG_FILE" 2>&1; then
                     printf 'ok\nlatest\n' > "$_results_dir/$tool"
@@ -441,8 +442,8 @@ install_pipx_batch() {
             if ! "$_venv_dir/bin/python" -m pip --version &>/dev/null; then
                 "$_venv_dir/bin/python" -m ensurepip --default-pip >> "$LOG_FILE" 2>&1 || continue
             fi
-            # Pin setuptools<75: version 75+ removed pkg_resources
-            "$_venv_dir/bin/python" -m pip install -q 'setuptools<75' >> "$LOG_FILE" 2>&1 && _injected=$((_injected + 1))
+            # setuptools 82 dropped pkg_resources; 78.1.1 is the first release past CVE-2025-47273
+            "$_venv_dir/bin/python" -m pip install -q 'setuptools>=78.1.1,<82' >> "$LOG_FILE" 2>&1 && _injected=$((_injected + 1))
         done
         [[ "$_injected" -gt 0 ]] && log_info "Injected setuptools into $_injected pipx venvs (Python $_py_major.$_py_minor compat)"
     fi
@@ -531,7 +532,21 @@ install_ctf_venv() {
 _install_staged_bin() {
     local src="$1" dest="$2"
     [[ -f "$src" && ! -L "$src" ]] || return 1
-    install -m 0755 -- "$src" "$dest" && rm -f -- "$src"
+    _install_file_atomic 0755 "$src" "$dest" && rm -f -- "$src"
+}
+
+# _install_file_atomic MODE SRC DEST — write beside DEST and rename over it, so a copy that
+# fails part-way (disk full, interrupt) leaves the previous DEST intact, not a truncated one.
+_install_file_atomic() {
+    local mode="$1" src="$2" dest="$3" tmp
+    [[ -d "$dest" ]] && return 1
+    tmp="${dest}.new.$$"
+    rm -f -- "$tmp"
+    if install -m "$mode" -- "$src" "$tmp" && mv -f -- "$tmp" "$dest"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
 }
 
 install_go_batch() {
@@ -596,7 +611,8 @@ install_go_batch() {
             _go_gobin_escaped="$(_escape_single_quoted "$_effective_gobin")"
             _go_tool_escaped="$(_escape_single_quoted "$tool")"
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 _report_tool_start "Go" "$name"
                 # Mark ok only if go install succeeded and (when staged) the binary moved into GOBIN.
                 if _as_builder "GOPATH='$_go_gopath_escaped' GOBIN='$_go_gobin_escaped' $(_builder_cmd go) install $_go_tool_escaped" >> "$LOG_FILE" 2>&1 \
@@ -1347,7 +1363,8 @@ install_git_batch() {
             _wait_for_job_slot
 
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 _report_tool_start "Git" "$name"
                 local is_existing=false
                 [[ -d "$dest/.git" ]] && is_existing=true
@@ -1498,10 +1515,11 @@ _gh_api_cache_cleanup() {
 # Uses a shared lock file so parallel subshells don't all retry simultaneously
 # when the 60 req/hr unauthenticated limit is hit.
 # Usage: _gh_api_get "https://api.github.com/repos/owner/repo/releases/latest"
-# Outputs the response body. Returns 1 on failure.
+# Outputs the response body, so every message goes to stderr: callers parse stdout as JSON.
+# Returns 1 on failure.
 _gh_api_get() {
     local url="$1"
-    _setup_curl_opts   # lazy, idempotent: build _CURL_OPTS on first network use
+    _setup_curl_opts >&2   # lazy, idempotent: build _CURL_OPTS on first network use
     _gh_api_cache_init
 
     # Cache key: sanitize URL to filename
@@ -1527,7 +1545,7 @@ _gh_api_get() {
         if [[ "$_reset_ts" -gt "$_now" ]]; then
             _wait_secs=$((_reset_ts - _now + 2))  # +2s safety margin
             [[ "$_wait_secs" -gt 120 ]] && _wait_secs=120
-            log_debug "_gh_api_get: rate-limited, waiting ${_wait_secs}s (reset at $_reset_ts)"
+            log_debug "_gh_api_get: rate-limited, waiting ${_wait_secs}s (reset at $_reset_ts)" >&2
             sleep "$_wait_secs"
         fi
     fi
@@ -1565,11 +1583,11 @@ _gh_api_get() {
             [[ "$_attempt" -ge 3 ]] && break
 
             if [[ "$_attempt" -eq 1 ]]; then
-                log_warn "GitHub API rate limit hit — waiting ${_wait}s before retry (attempt $_attempt/3)..."
+                log_warn "GitHub API rate limit hit — waiting ${_wait}s before retry (attempt $_attempt/3)..." >&2
                 [[ "$_GH_TOKEN_SET" != "true" ]] && \
-                    log_warn "Tip: export GITHUB_TOKEN=ghp_... to raise the limit from 60 to 5000 requests/hour"
+                    log_warn "Tip: export GITHUB_TOKEN=ghp_... to raise the limit from 60 to 5000 requests/hour" >&2
             else
-                log_debug "_gh_api_get: rate limit retry attempt $_attempt/3 — waiting ${_wait}s"
+                log_debug "_gh_api_get: rate limit retry attempt $_attempt/3 — waiting ${_wait}s" >&2
             fi
 
             sleep "$_wait"
@@ -1582,7 +1600,7 @@ _gh_api_get() {
     rm -f "$tmp_headers"
 
     if [[ "$http_code" != "200" ]]; then
-        log_debug "_gh_api_get: HTTP $http_code for $url$(_disk_hint)"
+        log_debug "_gh_api_get: HTTP $http_code for $url$(_disk_hint)" >&2
         rm -f "$tmp_body"
         return 1
     fi
@@ -1592,7 +1610,7 @@ _gh_api_get() {
 
     # Validate JSON before caching (guards against empty/HTML responses on 200)
     if ! python3 -c "import json,sys; json.load(sys.stdin)" < "$tmp_body" 2>/dev/null; then
-        log_debug "_gh_api_get: invalid JSON response for $url"
+        log_debug "_gh_api_get: invalid JSON response for $url" >&2
         rm -f "$tmp_body"
         return 1
     fi
@@ -2295,7 +2313,7 @@ WRAPPER
             return 1
         fi
     else
-        if ! mkdir -p "$dest_dir" || ! install -m 755 "$found" "$dest_dir/$binary" 2>>"$LOG_FILE"; then
+        if ! mkdir -p "$dest_dir" || ! _install_file_atomic 755 "$found" "$dest_dir/$binary" 2>>"$LOG_FILE"; then
             log_error "Failed to install $binary into $dest_dir"
             rm -rf "$tmp_dir"
             return 1
@@ -2924,7 +2942,8 @@ install_binary_releases() {
             _wait_for_job_slot
 
             (
-                trap '_release_job_slot' EXIT
+                _job_scope_begin
+                trap '_release_job_slot; _job_scope_end' EXIT
                 local _PARALLEL_CHILD=true
                 _report_tool_start "Binary" "$_binary"
                 if download_github_release "$_repo" "$_binary" "$_pattern" "$_dest" "${_archive_binary:-$_binary}" >> "$LOG_FILE" 2>&1; then
@@ -3025,6 +3044,7 @@ install_metasploit() {
             if [[ ! -s "$_tmp_key" ]]; then
                 log_error "Metasploit GPG key download produced empty file"
                 rm -f "$_tmp_key"
+                TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
                 return 1
             fi
             # Verify GPG key fingerprint before trusting
@@ -3042,12 +3062,14 @@ install_metasploit() {
             if [[ -z "$_fp" ]]; then
                 log_error "Could not extract a single Metasploit GPG key fingerprint — skipping repo setup"
                 rm -f "$_tmp_key"
+                TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
                 return 1
             fi
             # Rapid7's key since 2025-06-23, the one rapid7/metasploit-omnibus msfupdate.erb also embeds.
             if [[ "$_fp" != "97B32012EA1176F053727A95C048F0B49DEEC457" ]]; then
                 log_error "Metasploit GPG key fingerprint mismatch (got: $_fp) — refusing to trust"
                 rm -f "$_tmp_key"
+                TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))
                 return 1
             fi
             gpg --dearmor < "$_tmp_key" 2>/dev/null > "$_keyring"
@@ -3163,13 +3185,16 @@ remove_special_tool() {
     case "$1" in
         foundry)
             # Installs under the invoking user's home ($HOME is /root under sudo).
-            # The [[ -L ]] guard leaves a real go-installed chisel alone.
+            # Only links that point into that Foundry directory are ours; a go-installed
+            # chisel or another tool's link of the same name stays.
+            _dir="$(_builder_home)/.foundry/bin"
             for _bin in foundryup forge cast anvil chisel; do
-                [[ -L "$PIPX_BIN_DIR/$_bin" ]] && rm -f "$PIPX_BIN_DIR/$_bin" 2>/dev/null
+                if [[ -L "$PIPX_BIN_DIR/$_bin" && "$(readlink "$PIPX_BIN_DIR/$_bin")" == "$_dir/"* ]]; then
+                    rm -f "$PIPX_BIN_DIR/$_bin" 2>/dev/null
+                fi
             done
             # Remove only the toolkit-installed binaries; keep the rest of
             # ~/.foundry (keystores, config) so uninstall never destroys wallets.
-            _dir="$(_builder_home)/.foundry/bin"
             [[ -d "$_dir" ]] && rm -rf "${_dir:?}"
             ;;
         steampipe)

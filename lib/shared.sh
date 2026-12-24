@@ -386,6 +386,10 @@ for rel in json.load(sys.stdin):
     return 1
 }
 
+RUSTUP_INIT_VERSION="1.29.4"
+RUSTUP_INIT_SHA256_X86_64="dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+RUSTUP_INIT_SHA256_AARCH64="62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125"
+
 # ensure_cargo — install Rust toolchain via rustup if cargo is not present.
 # Also handles the case where rustup is installed (via apt) but no default
 # toolchain is configured — `cargo` shim exists but can't actually run.
@@ -429,19 +433,42 @@ ensure_cargo() {
 
     log_info "Installing Rust toolchain via rustup..."
 
-    local _rustup_tmp
-    _rustup_tmp=$(mktemp); _register_cleanup "$_rustup_tmp"
-    if curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -sSf https://sh.rustup.rs -o "$_rustup_tmp" 2>>"$LOG_FILE" \
+    # rustup-init picks its mode from its own file name, so the pinned build must be called
+    # rustup-init; the directory is readable and searchable by the build user (_as_builder drops root).
+    local _rustup_dir _rustup_tmp _ru_triple="" _ru_sha=""
+    _rustup_dir=$(mktemp -d) || return 1
+    _register_cleanup "$_rustup_dir"
+    chmod 755 "$_rustup_dir"
+    _rustup_tmp="$_rustup_dir/rustup-init"
+    # A pinned rustup-init (hashes published next to each build on static.rust-lang.org) is
+    # preferred; musl and other architectures fall back to the sh.rustup.rs script.
+    if ! compgen -G '/lib/ld-musl-*' >/dev/null 2>&1; then
+        case "${SYS_ARCH:-}" in
+            amd64) _ru_triple="x86_64-unknown-linux-gnu";  _ru_sha="$RUSTUP_INIT_SHA256_X86_64" ;;
+            arm64) _ru_triple="aarch64-unknown-linux-gnu"; _ru_sha="$RUSTUP_INIT_SHA256_AARCH64" ;;
+        esac
+    fi
+    local _rustup_ok=false
+    if [[ -n "$_ru_sha" ]]; then
+        if _download_pinned "https://static.rust-lang.org/rustup/archive/${RUSTUP_INIT_VERSION}/${_ru_triple}/rustup-init" "$_ru_sha" "$_rustup_tmp" \
+                && chmod 755 "$_rustup_tmp" \
+                && _as_builder "'$(_escape_single_quoted "$_rustup_tmp")' -y" >> "$LOG_FILE" 2>&1; then
+            _rustup_ok=true
+        fi
+    elif curl -L --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 120 -sSf https://sh.rustup.rs -o "$_rustup_tmp" 2>>"$LOG_FILE" \
             && _validate_curl_pipe "$_rustup_tmp" 'rustup' 'RUSTUP' 'sh' \
             && chmod +r "$_rustup_tmp" \
             && _as_builder "sh '$(_escape_single_quoted "$_rustup_tmp")' -y" >> "$LOG_FILE" 2>&1; then
+        _rustup_ok=true
+    fi
+    if [[ "$_rustup_ok" == true ]]; then
         # _as_builder installs rustup to $SUDO_USER's home, not root's $HOME. Its
         # env file is builder-owned, so root must not source it.
         _path_append "$(_builder_home)/.cargo/bin"
         # cargo moved — drop the memoised resolution (_builder_cmd)
         _BUILDER_CMD_CACHE=()
     fi
-    rm -f "$_rustup_tmp"
+    rm -rf "$_rustup_dir"
 
     if command_exists cargo; then
         log_success "Rust toolchain installed"

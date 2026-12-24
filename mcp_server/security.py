@@ -306,6 +306,7 @@ _NC_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^--exec(?:$|=)"), "nc: --exec program (arbitrary command execution)"),
     (re.compile(r"^--sh-exec(?:$|=)"), "nc: --sh-exec shell command (arbitrary command execution)"),
     (re.compile(r"^--lua-exec(?:$|=)"), "nc: --lua-exec script (arbitrary command execution)"),
+    (re.compile(r"^--unixsock$"), "nc: unix sockets reach local services such as docker.sock"),
 ]
 
 # awk/gawk: the inline system()/pipe-to-getline patterns are blocked, but the
@@ -347,8 +348,21 @@ _R2_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
 _IMAGEMAGICK_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"msl:", re.IGNORECASE), "imagemagick: the msl: coder runs a Magick Scripting Language file"),
     (re.compile(r"^(?:--?|\+)script$", re.IGNORECASE), "imagemagick: -script runs a command file"),
+    (re.compile(r"^(?:--?|\+)process$", re.IGNORECASE), "imagemagick: -process loads a filter module"),
     (re.compile(r"^@"), "imagemagick: @FILE reads arguments the policy does not check"),
 ]
+
+
+_XZ_BLOCKED_FLAGS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"^--files0?(?:$|=)"), "xz: --files takes the files to replace from a list"),
+]
+
+
+def _nmap_style_target_lists(tool: str) -> list[tuple[re.Pattern[str], str]]:
+    return [
+        (re.compile(r"^-i[LXN]"), f"{tool}: target list from file bypasses target validation"),
+        (re.compile(r"^--resume(?:$|=)"), f"{tool}: --resume from a session file bypasses target validation"),
+    ]
 
 
 def _masscan_option(name: str) -> re.Pattern[str]:
@@ -466,7 +480,7 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
         (re.compile(r"lua_script:", re.IGNORECASE), "tshark: lua_script extension (command execution)"),
     ],
     "tcpdump": [
-        (re.compile(r"^-z$"), "tcpdump: -z postrotate command execution"),
+        (re.compile(r"^-[ADefhHIKlLnNOpqStUvxX#]*z"), "tcpdump: -z postrotate command execution"),
         (re.compile(r"^--postrotate-command(?:$|=)"), "tcpdump: postrotate command execution"),
     ],
     "radare2": _R2_BLOCKED_FLAGS,
@@ -474,6 +488,8 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
     "convert": _IMAGEMAGICK_BLOCKED_FLAGS,
     "identify": _IMAGEMAGICK_BLOCKED_FLAGS,
     "magick": _IMAGEMAGICK_BLOCKED_FLAGS,
+    # zbarimg reads its files through the ImageMagick library.
+    "zbarimg": _IMAGEMAGICK_BLOCKED_FLAGS,
     "gpg": [
         (re.compile(r"^--recv-keys?(?:$|=)"), "gpg: key import from external keyserver"),
         (re.compile(r"^--keyserver(?:$|=)"), "gpg: external keyserver specification"),
@@ -506,6 +522,16 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
         # -T/--upload-file sends an arbitrary host file to the URL (file read → exfil).
         (re.compile(r"^-T"), "curl: -T uploads an arbitrary host file"),
         (re.compile(r"^--upload-file(?:$|=)"), "curl: --upload-file reads an arbitrary host file"),
+        (re.compile(r"^--unix-socket(?:$|=)"), "curl: unix sockets reach local services such as docker.sock"),
+        (re.compile(r"^--abstract-unix-socket(?:$|=)"), "curl: unix sockets reach local services such as docker.sock"),
+        (re.compile(r"^--engine(?:$|=)"), "curl: --engine loads a shared library (command execution)"),
+        (re.compile(r"^--expand-"), "curl: --expand-* builds an option value the policy does not see"),
+        (re.compile(r"^--etag-compare(?:$|=)"), "curl: --etag-compare sends the first line of a host file"),
+        # curl 8.5 still matches long option names without regard to case.
+        (
+            re.compile(r"^--[A-Za-z0-9.-]*[A-Z][A-Za-z0-9.-]*(?:=|\Z)"),
+            "curl: long options are lower case; write the option in lower case so it can be checked",
+        ),
     ],
     "wget": [
         (re.compile(r"^-i"), "wget: URL list from file bypasses target validation"),
@@ -542,6 +568,18 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
     "csvtool": [
         (re.compile(r"^call$"), "csvtool: call runs a shell command for every row (command execution)"),
     ],
+    "nm": [
+        (re.compile(r"^--plugin(?:$|=)"), "nm: --plugin loads a shared library (command execution)"),
+        (re.compile(r"^@"), "nm: @FILE reads options the policy does not check"),
+    ],
+    "yq": [
+        (re.compile(r"^--security-enable-system-operator(?:$|=)"), "yq: the system operator runs commands"),
+    ],
+    "xmllint": [
+        (re.compile(r"^--?shell$"), "xmllint: --shell reads commands from standard input, file writes included"),
+    ],
+    "xz": _XZ_BLOCKED_FLAGS,
+    "unxz": _XZ_BLOCKED_FLAGS,
     "openssl": [
         # openssl reads options with one or two dashes and with "=value" attached.
         (re.compile(r"^(?:engine|fipsinstall)$"), "openssl: engine and fipsinstall load an arbitrary shared object"),
@@ -633,6 +671,8 @@ TOOL_BLOCKED_FLAGS: dict[str, list[tuple[re.Pattern[str], str]]] = {
     "amass": [
         (re.compile(r"^-df"), "amass: domain list from file bypasses target validation"),
     ],
+    "ncrack": _nmap_style_target_lists("ncrack"),
+    "smap": _nmap_style_target_lists("smap"),
     # arjun (argparse) and whatweb (Ruby OptionParser) accept attached short-flag
     # values (-iurls.txt) as well, so prefix-match the single-letter -i flag.
     "arjun": [
@@ -675,6 +715,10 @@ _ABBREV_TOOLS = frozenset(
         "binwalk",
         "curl",
         "gpg",
+        "nm",
+        "xz",
+        "unxz",
+        "ncrack",
     }
 )
 
@@ -2116,8 +2160,10 @@ def _write_path_candidates(path: str) -> tuple[str, ...]:
     norm = _normalize_write_path(path)
     if norm is None:
         return ()
-    resolved = os.path.realpath(norm)
-    return (norm,) if resolved == norm else (norm, resolved)
+    # Without normpath first: ``link/../x`` names the parent of what ``link`` points at.
+    resolved = {os.path.realpath(norm), os.path.realpath(os.path.join(os.getcwd(), os.path.expanduser(path)))}
+    resolved.discard(norm)
+    return (norm, *sorted(resolved))
 
 
 def _working_roots() -> tuple[str, ...]:
@@ -2173,7 +2219,8 @@ def _is_sensitive_write_target(path: str) -> bool:
 
 def _raise_sensitive_write(name: str, dest: str) -> None:
     """Raise the consistent policy error for a protected write destination."""
-    if _is_sensitive_write_target(dest):
+    # Go and Cobra command lines read ``-o=FILE`` as ``-o FILE``; getopt keeps the "=" in the value.
+    if _is_sensitive_write_target(dest) or (dest.startswith("=") and _is_sensitive_write_target(dest[1:])):
         raise ValueError(
             f"Blocked by policy: {name} target '{dest}' resolves into a sensitive "
             "location (dotfile/shell-rc/cron/system dir). Write to /tmp or the working dir."
@@ -2250,6 +2297,23 @@ def _getopt_values(arg_list: list[str], *, shorts: str, longs: frozenset[str], v
                 if char in value_shorts:
                     break
     return values
+
+
+def _go_options(arg_list: list[str]) -> list[tuple[str, str]]:
+    """(name, value) of each option as Go's flag package reads it: one or two dashes, "=" or the next argument.
+
+    A switch without a value is reported with the argument that follows it.
+    """
+    options: list[tuple[str, str]] = []
+    for i, arg in enumerate(arg_list):
+        if arg == "--":
+            break
+        if arg.startswith("-") and len(arg) > 1:
+            name, attached, value = arg.lstrip("-").partition("=")
+            if not attached and i + 1 < len(arg_list):
+                value = arg_list[i + 1]
+            options.append((name, value))
+    return options
 
 
 # GNU tar short options that take a value, and the other value-taking short options of
@@ -2393,25 +2457,83 @@ def _tar_short_flag_values(arg_list: list[str], flag: str) -> list[str]:
                 if letter == flag and i + 1 + position < len(arg_list):
                     values.append(arg_list[i + 1 + position])
             continue
-        if not arg.startswith("-") or arg.startswith("--") or flag not in arg[1:]:
+        if not arg.startswith("-") or arg.startswith("--"):
             continue
-        suffix = arg[1:].split(flag, 1)[1]
-        if suffix:
-            values.append(suffix)
-        elif i + 1 < len(arg_list):
-            values.append(arg_list[i + 1])
+        for position, letter in enumerate(arg[1:], start=2):
+            if letter == flag:
+                if arg[position:]:
+                    values.append(arg[position:])
+                elif i + 1 < len(arg_list):
+                    values.append(arg_list[i + 1])
+                break
+            if letter in _TAR_VALUE_SHORTS:
+                break
     return values
 
 
-def _tar_short_bundles(arg_list: list[str]) -> list[str]:
-    """Return tar's dashed and traditional first-argument option bundles."""
-    bundles: list[str] = []
+def _tar_values(arg_list: list[str], letter: str, *longs: str) -> list[str]:
+    """Values of one tar option in its traditional, short and (possibly abbreviated) long spelling."""
+    values = _tar_short_flag_values(arg_list, letter) if letter else []
+    return values + _getopt_values(arg_list, shorts="", longs=frozenset(longs))
+
+
+def _tar_long_given(arg_list: list[str], *longs: str) -> bool:
+    return _getopt_flag_given(arg_list, shorts="", longs=frozenset(longs))
+
+
+def _tar_short_letters(arg_list: list[str]) -> set[str]:
+    """The short options in use: every letter of a traditional first bundle, a dashed one up to its value."""
+    letters: set[str] = set()
     for i, arg in enumerate(arg_list):
-        if arg.startswith("-") and not arg.startswith("--"):
-            bundles.append(arg[1:])
-        elif i == 0 and re.fullmatch(r"[A-Za-z]+", arg):
-            bundles.append(arg)
-    return bundles
+        if arg == "--":
+            break
+        if i == 0 and re.fullmatch(r"[A-Za-z]+", arg):
+            letters.update(arg)
+        elif arg.startswith("-") and not arg.startswith("--"):
+            for letter in arg[1:]:
+                letters.add(letter)
+                if letter in _TAR_VALUE_SHORTS:
+                    break
+    return letters
+
+
+def _curl_follows_redirects(arg_list: list[str]) -> bool:
+    """Whether -L/--location/--location-trusted is in effect and --max-redirs does not cap it at 0."""
+    follows = several = False
+    for arg in arg_list:
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            name = arg[2:].partition("=")[0]
+            if len(name) >= 3 and ("location".startswith(name) or "location-trusted".startswith(name)):
+                follows = True
+            if len(name) >= 3 and "next".startswith(name):
+                several = True
+        elif arg.startswith("-") and len(arg) > 1:
+            for char in arg[1:]:
+                if char == "L":
+                    follows = True
+                if char == ":":
+                    several = True
+                if char in _CURL_ALL_VALUE_SHORTS:
+                    break
+    if not follows:
+        return False
+    # --next starts a request with options of its own, so a cap on one says nothing about the others.
+    if several:
+        return True
+    limits = _getopt_values(arg_list, shorts="", longs=frozenset({"--max-redirs"}), value_shorts=_CURL_ALL_VALUE_SHORTS)
+    return not (limits and limits[-1] == "0")
+
+
+def _wget_follows_redirects(arg_list: list[str]) -> bool:
+    """wget follows redirects on its own unless the last --max-redirect is 0."""
+    if any(arg in ("-h", "-V", "--help", "--version") for arg in arg_list):
+        return False
+    limits = _getopt_values(
+        arg_list, shorts="", longs=frozenset({"--max-redirect"}), value_shorts=_WGET_ALL_VALUE_SHORTS
+    )
+    return not (limits and limits[-1] == "0")
 
 
 def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> None:
@@ -2419,6 +2541,7 @@ def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> 
 
     ``-d @/etc/passwd`` (and --data/--data-binary/--data-ascii/--data-urlencode),
     ``--json @file``, ``-F name=@file``/``name=<file``, ``--variable name@file``,
+    ``-H @file``, ``--url-query name@file``, ``--url @file``, ``-w @file``,
     ``-T``/``--upload-file`` and ``-K``/``--config`` are checked through getopt
     parsing, so bundles (``-sd``, ``-sK``) and unambiguous long-option prefixes are
     seen. ``--data-raw`` does not interpret ``@`` and is left alone; ``@-`` is stdin.
@@ -2434,10 +2557,31 @@ def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> 
         longs=frozenset({"--data", "--data-binary", "--data-ascii", "--data-urlencode"}),
         value_shorts=_CURL_ALL_VALUE_SHORTS,
     ):
-        # @path, or name@path for --data-urlencode; @- is stdin, not a host file.
-        ref = value.split("@", 1)[1] if "@" in value else ""
+        # Only a leading @ names a file; @- is stdin, not a host file.
+        ref = value[1:] if value.startswith("@") else ""
         if ref and ref != "-":
             raise ValueError("Blocked by policy: curl: @file data reads an arbitrary host file")
+    for i, arg in enumerate(arg_list):
+        # These two also read name@path, where the first of "=" and "@" decides.
+        option, sep, value = arg.partition("=")
+        if (len(option) >= 8 and "--data-urlencode".startswith(option)) or (
+            len(option) >= 6 and "--url-query".startswith(option)
+        ):
+            if not sep and i + 1 < len(arg_list):
+                value = arg_list[i + 1]
+            if re.match(r"^[^=@]*@(?!-$)", value) and not value.startswith("+"):
+                raise ValueError("Blocked by policy: curl: @file data reads an arbitrary host file")
+    for value in _getopt_values(
+        arg_list, shorts="H", longs=frozenset({"--header", "--proxy-header"}), value_shorts=_CURL_ALL_VALUE_SHORTS
+    ):
+        if value.startswith("@") and value != "@-":
+            raise ValueError("Blocked by policy: curl: -H @file sends an arbitrary host file")
+    for value in _getopt_values(arg_list, shorts="", longs=frozenset({"--url"})):
+        if value.startswith("@"):
+            raise ValueError("Blocked by policy: curl: --url @file bypasses target validation")
+    for value in _getopt_values(arg_list, shorts="", longs=frozenset({"--proto-default"})):
+        if value.lower() == "file":
+            raise ValueError("Blocked by policy: curl: --proto-default file reads an arbitrary host file")
     for value in _getopt_values(arg_list, shorts="", longs=frozenset({"--json"}), value_shorts=_CURL_ALL_VALUE_SHORTS):
         if value.startswith("@") and value != "@-":
             raise ValueError("Blocked by policy: curl: --json @file reads an arbitrary host file")
@@ -2445,6 +2589,8 @@ def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> 
         content = value.partition("=")[2]
         if content.startswith(("@", "<")) and content[1:] != "-":
             raise ValueError("Blocked by policy: curl: -F file upload reads an arbitrary host file")
+        if re.search(r";\s*headers\s*=\s*[@<]", value, re.IGNORECASE):
+            raise ValueError("Blocked by policy: curl: -F headers=@file sends an arbitrary host file")
     for value in _getopt_values(
         arg_list, shorts="", longs=frozenset({"--variable"}), value_shorts=_CURL_ALL_VALUE_SHORTS
     ):
@@ -2454,6 +2600,35 @@ def _check_curl_file_reads(tool_name: str, binary: str, arg_list: list[str]) -> 
         raise ValueError("Blocked by policy: curl: -T uploads an arbitrary host file")
     if _getopt_values(arg_list, shorts="K", longs=frozenset({"--config"}), value_shorts=_CURL_ALL_VALUE_SHORTS):
         raise ValueError("Blocked by policy: curl: config file flag bypasses target validation")
+
+
+def _check_curl_write_out(name: str, arg_list: list[str]) -> None:
+    """Hold the files a --write-out format names with %output{FILE} to the write guard."""
+    for value in _getopt_values(
+        arg_list,
+        shorts="w",
+        longs=frozenset({"--write-out"}),
+        value_shorts=_CURL_ALL_VALUE_SHORTS.replace("w", ""),
+    ):
+        if value.startswith("@"):
+            raise ValueError("Blocked by policy: curl: -w @file reads a format the policy does not check")
+        for dest in re.findall(r"%output\{([^}]*)", value, re.IGNORECASE):
+            _raise_sensitive_write(name, dest.removeprefix(">>"))
+
+
+def _check_curl_output_names(name: str, arg_list: list[str], outputs: list[str]) -> None:
+    """Refuse an output name whose #N part, filled in from a {a,b} list in the URL, can leave its directory."""
+    numbered = [dest for dest in outputs if re.search(r"#\d", dest)]
+    if not numbered:
+        return
+    parts = [part for arg in arg_list for group in re.findall(r"\{([^{}]*)\}", arg) for part in group.split(",")]
+    if any(re.search(r"#\d", os.path.dirname(dest)) for dest in numbered) or any(
+        part.startswith(".") or "/" in part for part in parts
+    ):
+        raise ValueError(
+            f"Blocked by policy: {name}: an output name filled in from the URL may land outside the checked "
+            "directory; use #N in the file name only, with plain names in the URL list"
+        )
 
 
 # Startup-file commands -e/--execute may run; any other one (output_document, input_file,
@@ -2485,6 +2660,16 @@ def _check_wget_policy(arg_list: list[str]) -> None:
                 "Blocked by policy: wget: -e/--execute runs a startup-file command the policy does not "
                 "check; only robots and proxy settings are allowed"
             )
+    if not _allow_external() and _getopt_flag_given(
+        arg_list,
+        shorts="H",
+        longs=frozenset({"--span-hosts", "--metalink-over-http"}),
+        value_shorts=_WGET_ALL_VALUE_SHORTS,
+    ):
+        raise ValueError(
+            "Blocked by policy: wget: -H/--span-hosts and --metalink-over-http download from hosts named in the "
+            "response; requires CYBERSEC_MCP_ALLOW_EXTERNAL=1"
+        )
 
 
 def _check_dig_policy(arg_list: list[str]) -> None:
@@ -2494,16 +2679,64 @@ def _check_dig_policy(arg_list: list[str]) -> None:
 
 
 def _check_nc_policy(arg_list: list[str]) -> None:
-    """Reject -e/-c in any short-option bundle of nc/ncat/netcat (``-nve``, ``-e/bin/sh``).
+    """Reject -e/-c and -U in any short-option bundle of nc/ncat/netcat (``-nve``, ``-e/bin/sh``).
 
-    Fails closed: a bundle containing either letter is refused wherever it sits,
+    Fails closed: a bundle containing one of the letters is refused wherever it sits,
     because which letters take a value differs between nc implementations.
     """
     for arg in arg_list:
         if arg == "--":
             break
-        if arg.startswith("-") and not arg.startswith("--") and any(char in "ec" for char in arg[1:]):
-            raise ValueError("Blocked by policy: nc: -e/-c exec program (arbitrary command execution)")
+        if arg.startswith("-") and not arg.startswith("--"):
+            if any(char in "ec" for char in arg[1:]):
+                raise ValueError("Blocked by policy: nc: -e/-c exec program (arbitrary command execution)")
+            if "U" in arg:
+                raise ValueError("Blocked by policy: nc: unix sockets reach local services such as docker.sock")
+    # -x is ncat's hex dump and the OpenBSD nc's proxy address, which is no path the guard protects.
+    for dest in _getopt_values(
+        arg_list, shorts="ox", longs=frozenset({"--output", "--hex-dump"}), value_shorts="gGiImMOpPqsTVwWX"
+    ):
+        _raise_sensitive_write("nc", dest)
+
+
+# less options whose text runs to a "$" or the end of the word, or is the next word.
+_LESS_TEXT_SHORTS = frozenset('oOpPtTDx"')
+_LESS_KEY_FILE_LONGS = ("lesskey-file", "lesskey-src", "lesskey-content")
+
+
+def _check_less_policy(arg_list: list[str]) -> None:
+    """Refuse a key file in every spelling less accepts: it can bind a key to a shell command."""
+    refused = "Blocked by policy: less: a lesskey file can run shell commands"
+    i = 0
+    while i < len(arg_list):
+        arg = arg_list[i]
+        i += 1
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            # less ignores the case of a long name and takes any prefix of it.
+            name = arg[2:].partition("=")[0].lower()
+            if name and any(option.startswith(name) for option in _LESS_KEY_FILE_LONGS):
+                raise ValueError(refused)
+            continue
+        if not arg.startswith("-"):
+            continue
+        rest = arg[1:]
+        while rest:
+            letter, rest = rest[0], rest[1:]
+            if letter == "k":
+                raise ValueError(refused)
+            if letter in _LESS_TEXT_SHORTS:
+                if not rest:
+                    i += 1
+                rest = rest.partition("$")[2]
+
+
+def _check_age_policy(arg_list: list[str]) -> None:
+    """Refuse a plugin name with a slash: age before 1.2.1 runs the program it then points at."""
+    for option, value in _go_options(arg_list):
+        if "/" in value and (option == "j" or (option in {"r", "recipient"} and value.startswith("age1"))):
+            raise ValueError("Blocked by policy: age: a plugin name with a slash runs a program outside PATH")
 
 
 def _check_binwalk_policy(arg_list: list[str]) -> None:
@@ -2535,6 +2768,33 @@ def _check_url_operands_policy(arg_list: list[str]) -> None:
                 f"Blocked by policy: URL '{arg}' is not in a private/local network range. "
                 "Set CYBERSEC_MCP_ALLOW_EXTERNAL=1 to allow external targets."
             )
+
+
+# nikto.conf settings that only shape requests; others name the directories nikto runs plugins from.
+_NIKTO_SAFE_SETTINGS = frozenset(
+    {"USERAGENT", "STATIC-COOKIE", "FAILURES", "CHECKMETHODS", "DEFAULTHTTPVER", "PROMPTS", "RFIURL"}
+)
+
+
+def _check_nikto_policy(arg_list: list[str]) -> None:
+    for option, value in _go_options(arg_list):
+        if len(option) > 1 and "option".startswith(option.lower()):
+            setting = value.partition("=")[0].strip()
+            if setting.upper() not in _NIKTO_SAFE_SETTINGS:
+                raise ValueError(f"Blocked by policy: nikto: -Option {setting} can load plugins or other settings")
+
+
+def _check_image_urls_policy(arg_list: list[str]) -> None:
+    """Validate every URL in an ImageMagick argument: coders, -draw and -texture fetch it wherever it stands."""
+    if _allow_external():
+        return
+    for arg in arg_list:
+        for url in re.findall(r"(?:https?|ftp)://[^\s\"']*", arg, re.IGNORECASE):
+            if not _is_safe_target(_network_target_host(url)):
+                raise ValueError(
+                    f"Blocked by policy: image URL '{url}' is not in a private/local network range. "
+                    "Set CYBERSEC_MCP_ALLOW_EXTERNAL=1 to allow external targets."
+                )
 
 
 _SED_VALUE_LONGS = {"expression": True, "line-length": False}
@@ -2673,39 +2933,33 @@ def _check_sed_policy(arg_list: list[str]) -> None:
             raise ValueError(f"Blocked by policy: sed: {found} (command execution or file access)")
 
 
-_TAR_VALUE_SHORTS_NO_IF = _TAR_VALUE_SHORTS.replace("I", "").replace("F", "")
-
-
-def _tar_dashed(arg_list: list[str]) -> list[str]:
-    """Rewrite tar's traditional first-argument bundle (``xIf``) as a dashed one."""
-    if arg_list and re.fullmatch(r"[A-Za-z]+", arg_list[0]):
-        return ["-" + arg_list[0], *arg_list[1:]]
-    return list(arg_list)
-
-
-def _tar_has_short(arg_list: list[str], letter: str) -> bool:
-    """Whether a short option letter appears as a flag in a bundle (not inside a value)."""
-    for arg in _tar_dashed(arg_list):
-        if arg == "--":
-            break
-        if arg.startswith("-") and not arg.startswith("--"):
-            for char in arg[1:]:
-                if char == letter:
-                    return True
-                if char in _TAR_VALUE_SHORTS:
-                    break
-    return False
+def _tar_extracts(arg_list: list[str]) -> bool:
+    return "x" in _tar_short_letters(arg_list) or _tar_long_given(arg_list, "--extract", "--get")
 
 
 def _check_tar_policy(arg_list: list[str]) -> None:
-    """Block -I/-F and their long forms anywhere in a bundle: each runs a program."""
-    if _getopt_values(
-        _tar_dashed(arg_list),
-        shorts="IF",
-        longs=frozenset({"--use-compress-program", "--info-script", "--new-volume-script"}),
-        value_shorts=_TAR_VALUE_SHORTS_NO_IF,
+    """Block the options that run a program, an archive on another host and lists that choose directories."""
+    if _tar_short_letters(arg_list) & {"I", "F"} or _tar_long_given(
+        arg_list, "--use-compress-program", "--info-script", "--new-volume-script"
     ):
         raise ValueError("Blocked by policy: tar: -I/-F run an external program (command execution)")
+    if not _tar_long_given(arg_list, "--force-local"):
+        for archive in _tar_values(arg_list, "f", "--file"):
+            if re.match(r"[^/:]+:", archive):
+                raise ValueError(
+                    f"Blocked by policy: tar: '{archive}' names a file on another host, which tar reaches with rsh; "
+                    "add --force-local or write ./ in front of a local name with a colon"
+                )
+    # A list may hold "-C /dir" lines, so it can move where files are extracted to or deleted from.
+    # "--file" is an option of its own, not short for --files-from.
+    without_file = ["-" if arg.partition("=")[0] == "--file" else arg for arg in arg_list]
+    if _tar_values(without_file, "T", "--files-from") and (
+        _tar_extracts(arg_list) or _tar_long_given(arg_list, "--remove-files")
+    ):
+        raise ValueError(
+            "Blocked by policy: tar: a -T/--files-from list can change the directory files are extracted to "
+            "or removed from"
+        )
 
 
 def _tar_transform_unsafe(expression: str) -> bool:
@@ -2947,6 +3201,68 @@ def _file_operands(arg_list: list[str], value_flags: frozenset[str]) -> list[str
     return operands
 
 
+_OPENSSL_WRITE_OPTIONS = frozenset(
+    {
+        "out",
+        "keyout",
+        "writerand",
+        "sess_out",
+        "keylogfile",
+        "CAserial",
+        "certout",
+        "chainout",
+        "extracertsout",
+        "cacertsout",
+        "newkeyout",
+        "csr_out",
+        "msgfile",
+        "certsout",
+        "respout",
+        "reqout",
+        "rspout",
+        "outdir",
+        "srpvfile",
+    }
+)
+
+
+# ssh-keygen short options that take a value.
+_SSH_KEYGEN_VALUE_SHORTS = "CDEFIMNOPRVYZabfmnrstwz"
+
+
+def _check_ssh_keygen_writes(arg_list: list[str]) -> None:
+    """Hold the files ssh-keygen creates or changes to the write guard.
+
+    Without -f it changes a default file (a key or known_hosts under ~/.ssh, host keys under
+    /etc/ssh), so every mode that writes has to name its file.
+    """
+
+    def values(letter: str) -> list[str]:
+        others = _SSH_KEYGEN_VALUE_SHORTS.replace(letter, "")
+        return _getopt_values(arg_list, shorts=letter, longs=frozenset(), value_shorts=others)
+
+    def given(letters: str) -> bool:
+        return _getopt_flag_given(arg_list, shorts=letters, value_shorts=_SSH_KEYGEN_VALUE_SHORTS)
+
+    for option in values("O"):
+        key, _, path = option.partition("=")
+        if key.lower() in {"write-attestation", "checkpoint"}:
+            _raise_sensitive_write("ssh-keygen", path)
+    # -k writes a revocation list to -f even when -s names the authority.
+    if not given("k") and (given("sM") or any(value.startswith("sign") for value in values("Y"))):
+        # A certificate or signature is written beside each operand; -M names its output as one.
+        for operand in _getopt_operands(arg_list, _SSH_KEYGEN_VALUE_SHORTS):
+            _raise_sensitive_write("ssh-keygen", operand)
+        return
+    if given("Y") or (given("lyFeLBiQr") and not given("pcARHk")):
+        return
+    files = values("f")
+    if not files:
+        raise ValueError("Blocked by policy: ssh-keygen: name the file to create or change with -f")
+    for dest in files:
+        _raise_sensitive_write("ssh-keygen", dest)
+
+
 def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) -> None:
     """Block file-mutating invocations that target a sensitive destination.
 
@@ -3001,6 +3317,12 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
                     "--trace",
                     "--trace-ascii",
                     "--output-dir",
+                    "--libcurl",
+                    "--stderr",
+                    "--etag-save",
+                    "--hsts",
+                    "--alt-svc",
+                    "--ssl-sessions",
                 }
             ),
         ):
@@ -3008,6 +3330,11 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
         # The same options inside a bundle, as in the everyday ``curl -sLo FILE``.
         for dest in _getopt_values(arg_list, shorts="oDc", longs=frozenset(), value_shorts=_CURL_VALUE_SHORTS):
             _raise_sensitive_write(name, dest)
+        outputs = _getopt_values(
+            arg_list, shorts="o", longs=frozenset({"--output"}), value_shorts=_CURL_VALUE_SHORTS + "Dc"
+        )
+        _check_curl_output_names(name, arg_list, outputs)
+        _check_curl_write_out(name, arg_list)
         return
 
     if name == "wget":
@@ -3050,7 +3377,7 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
             elif match and i + 1 < len(arg_list):
                 _raise_sensitive_write(name, arg_list[i + 1])
             option, sep, value = arg.partition("=")
-            if option == "--output-filename":
+            if option in {"--output-filename", "--pcap"}:
                 if sep:
                     _raise_sensitive_write(name, value)
                 elif i + 1 < len(arg_list):
@@ -3058,59 +3385,58 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
         return
 
     if name in ("tcpdump", "tshark"):
-        for dest in _flag_values(arg_list, short_flags=frozenset({"-w"}), long_flags=frozenset()):
+        value_shorts = "BcCEFGijMmQrsTVWyzZ" if name == "tcpdump" else "abBcCdeEfFHiJjKMNoOrRsStTuXyYzZ"
+        for dest in _getopt_values(arg_list, shorts="w", longs=frozenset(), value_shorts=value_shorts):
             _raise_sensitive_write(name, dest)
+        if name == "tshark":
+            longs = frozenset({"--export-tls-session-keys", "--log-file", "--temp-dir"})
+            for dest in _getopt_values(arg_list, shorts="", longs=longs):
+                _raise_sensitive_write(name, dest)
+            for objects in _getopt_values(arg_list, shorts="", longs=frozenset({"--export-objects"})):
+                _raise_sensitive_write(name, objects.partition(",")[2])
         return
 
     if name == "tar":
-        bundles = _tar_short_bundles(arg_list)
+        letters = _tar_short_letters(arg_list)
+        for dest in _tar_values(arg_list, "g", "--listed-incremental", "--index-file", "--volno-file"):
+            _raise_sensitive_write(name, dest)
+        directories = _tar_values(arg_list, "C", "--directory")
+        if _tar_long_given(arg_list, "--remove-files"):
+            # The files packed are deleted afterwards, relative to any -C directory before them.
+            for arg in arg_list:
+                if not arg.startswith("-"):
+                    for directory in [os.getcwd(), *directories]:
+                        _raise_sensitive_write(name, os.path.join(directory, arg))
         # Extraction writes below CWD unless -C/--directory selects a target.
-        extracting = any(arg in ("--extract", "--get") for arg in arg_list) or any("x" in bundle for bundle in bundles)
-        if extracting:
-            directories = _flag_values(
-                arg_list,
-                short_flags=frozenset({"-C"}),
-                long_flags=frozenset({"--directory"}),
-            )
-            directories.extend(_tar_short_flag_values(arg_list, "C"))
+        if _tar_extracts(arg_list):
             for arg in arg_list:
                 option, sep, value = arg.partition("=")
                 if sep and len(option) > 2 and option.startswith("--") and "--one-top-level".startswith(option):
                     directories.append(value)
             for dest in directories or [os.getcwd()]:
                 _raise_sensitive_write(name, dest)
-            if _tar_has_short(arg_list, "P") or any(
+            if "P" in letters or any(
                 arg.startswith("--") and len(arg) > 3 and "--absolute-names".startswith(arg.partition("=")[0])
                 for arg in arg_list
             ):
                 raise ValueError("Blocked by policy: tar: absolute member names can write anywhere")
-            for expression in _getopt_values(
-                _tar_dashed(arg_list),
-                shorts="",
-                longs=frozenset({"--transform", "--xform"}),
-                value_shorts=_TAR_VALUE_SHORTS,
-            ):
+            for expression in _tar_values(arg_list, "", "--transform", "--xform"):
                 if _tar_transform_unsafe(expression):
                     raise ValueError(
                         "Blocked by policy: tar: --transform may rewrite members to an absolute or parent path"
                     )
 
-        # Create/append/update modes write the archive named by -f/--file.
-        writing_archive = any(arg in ("--create", "--append", "--update") for arg in arg_list) or any(
-            any(mode in bundle for mode in "cru") for bundle in bundles
-        )
-        if writing_archive:
-            archives = _flag_values(
-                arg_list,
-                short_flags=frozenset({"-f"}),
-                long_flags=frozenset({"--file"}),
-            )
-            archives.extend(_tar_short_flag_values(arg_list, "f"))
-            for dest in archives:
+        # Create, append, update, catenate and delete modes write the archive named by -f/--file.
+        if letters & set("cruA") or _tar_long_given(
+            arg_list, "--create", "--append", "--update", "--catenate", "--concatenate", "--delete"
+        ):
+            for dest in _tar_values(arg_list, "f", "--file"):
                 _raise_sensitive_write(name, dest)
         return
 
     if name == "unzip":
+        if _getopt_flag_given(arg_list, shorts=":", value_shorts=_UNZIP_VALUE_SHORTS + "d"):
+            raise ValueError("Blocked by policy: unzip: -: extracts members above the destination directory")
         destinations = _flag_values(arg_list, short_flags=frozenset({"-d"}))
         destinations.extend(_getopt_values(arg_list, shorts="d", longs=frozenset(), value_shorts=_UNZIP_VALUE_SHORTS))
         for dest in destinations or [os.getcwd()]:
@@ -3118,15 +3444,25 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
         return
 
     if name == "7z":
-        destinations = _flag_values(arg_list, short_flags=frozenset({"-o"}))
-        command = next((arg for arg in arg_list if not arg.startswith("-")), "")
-        if command in {"x", "e"} and any(arg.lower().startswith("-spf") for arg in arg_list):
+        # 7z ignores the case of its command and switches.
+        destinations = _flag_values(arg_list, short_flags=frozenset({"-o", "-O"}))
+        switches = [arg.lower() for arg in arg_list if arg.startswith("-")]
+        positionals = [arg for arg in arg_list if not arg.startswith("-")]
+        command = positionals[0].lower() if positionals else ""
+        if command in {"x", "e"} and any(switch.startswith("-spf") for switch in switches):
             raise ValueError("Blocked by policy: 7z: -spf extracts to the absolute paths stored in the archive")
+        # -u...!NAME writes the updated archive under another name.
+        destinations.extend(arg.partition("!")[2] for arg in arg_list if re.match(r"(?i)-u[^!]*!", arg))
         if command in {"x", "e"}:
             destinations = destinations or [os.getcwd()]
         elif command in {"a", "u", "d", "rn"}:
-            positionals = [arg for arg in arg_list if not arg.startswith("-")]
             destinations.extend(positionals[1:2])
+        # -w names the directory for temporary archives.
+        destinations.extend(arg[2:] for arg in arg_list if arg[:2].lower() == "-w")
+        if "-sdel" in switches:
+            if any(arg.startswith("@") for arg in positionals) or any(switch.startswith("-i") for switch in switches):
+                raise ValueError("Blocked by policy: 7z: -sdel deletes the files it packs, so name each one directly")
+            destinations.extend(positionals[2:])
         for dest in destinations:
             _raise_sensitive_write(name, dest)
         return
@@ -3144,34 +3480,74 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
         return
 
     if name == "openssl":
-        for dest in _flag_values(
-            arg_list,
-            short_flags=frozenset({"-out", "-keyout", "-writerand"}),
-        ):
-            _raise_sensitive_write(name, dest)
+        # openssl reads -opt and --opt alike, and takes -opt=value as well as -opt value.
+        options = _go_options(arg_list)
+        writes = _OPENSSL_WRITE_OPTIONS
+        if any(option == "verify" for option, _ in options) and arg_list[0] in {"cms", "smime"}:
+            # While verifying, -signer names the file the signer's certificate is written to.
+            writes = writes | {"signer"}
+        for option, value in options:
+            if option in writes:
+                _raise_sensitive_write(name, value)
+        if arg_list[:1] == ["rehash"]:
+            # It creates links in each directory, or in the system's certificate directory by default.
+            for dest in [arg for arg in arg_list[1:] if not arg.startswith("-")] or ["/etc/ssl/certs"]:
+                _raise_sensitive_write(name, dest)
         return
 
+    if name == "age":
+        for option, dest in _go_options(arg_list):
+            if option in {"o", "output"}:
+                _raise_sensitive_write(name, dest)
+
     if name in {"gpg", "age"}:
-        for dest in _flag_values(
+        for dest in _getopt_values(
             arg_list,
-            short_flags=frozenset({"-o"}),
-            long_flags=frozenset({"--output"}),
+            shorts="o",
+            longs=frozenset({"--output", "--logger-file", "--log-file", "--status-file", "--attribute-file"}),
+            value_shorts="ruzRVwWiI",
         ):
             _raise_sensitive_write(name, dest)
         return
 
     if name == "ssh-keygen":
+        # Also in the modes that only read the file: -Y sign would use a key from ~/.ssh.
         for dest in _flag_values(arg_list, short_flags=frozenset({"-f"})):
             _raise_sensitive_write(name, dest)
+        _check_ssh_keygen_writes(arg_list)
         return
+
+    if name == "ss":
+        for dest in _getopt_values(arg_list, shorts="D", longs=frozenset({"--diag"}), value_shorts="fAFN"):
+            _raise_sensitive_write(name, dest)
+
+    if name == "exiv2":
+        for dest in _getopt_values(arg_list, shorts="l", longs=frozenset(), value_shorts="aYODrpPdeicmMSgKnQ"):
+            _raise_sensitive_write(name, dest)
+        for pattern in _getopt_values(arg_list, shorts="r", longs=frozenset(), value_shorts="aYODpPdeicmMlSgKnQ"):
+            if ".." in pattern:
+                raise ValueError("Blocked by policy: exiv2: a rename pattern with .. moves the file elsewhere")
+
+    if name == "nikto":
+        # nikto takes any unique prefix of an option.
+        for option, value in _go_options(arg_list):
+            if option and ("save".startswith(option.lower()) or "output".startswith(option.lower())):
+                _raise_sensitive_write(name, value)
 
     if name in {"convert", "magick"}:
         positionals = [arg for arg in arg_list if not arg.startswith("-")]
-        if positionals:
-            _raise_sensitive_write(name, positionals[-1])
-        for flag, dest in zip(arg_list, arg_list[1:]):
-            if flag == "-write":
-                _raise_sensitive_write(name, dest)
+        destinations = positionals[-1:] + [
+            dest for flag, dest in zip(arg_list, arg_list[1:]) if re.fullmatch(r"(?i)[-+]write|-path", flag)
+        ]
+        for dest in destinations:
+            if "%[" in dest:
+                raise ValueError(
+                    f"Blocked by policy: {name}: %[...] in an output name resolves outside the checked path; "
+                    "name the output file directly"
+                )
+            _raise_sensitive_write(name, dest)
+            # ``png:/etc/cron.d/x`` names the output coder, then the file.
+            _raise_sensitive_write(name, re.sub(r"^[A-Za-z0-9]{1,10}:(?!//)", "", dest))
         return
 
     if name == "exiftool":
@@ -3196,6 +3572,12 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
             long_flags=frozenset({"--extractfile", "--stegofile"}),
         ):
             _raise_sensitive_write(name, dest)
+        if any(arg.lstrip("-") == "embed" for arg in arg_list[:1]) and not any(
+            arg in {"-sf", "--stegofile"} for arg in arg_list
+        ):
+            # Without a stego file name the cover file itself is replaced.
+            for dest in _flag_values(arg_list, short_flags=frozenset({"-cf"}), long_flags=frozenset({"--coverfile"})):
+                _raise_sensitive_write(name, dest)
         return
 
     if name == "csvtool":
@@ -3223,7 +3605,10 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
         return
 
     if name == "binwalk":
-        for dest in _getopt_values(arg_list, shorts="C", longs=frozenset({"--directory"})):
+        # binwalk 2 logs with -f and binwalk 3 with -l, which is a byte count in binwalk 2.
+        for dest in _getopt_values(
+            arg_list, shorts="Cfl", longs=frozenset({"--directory", "--log"}), value_shorts="RmyxDdjnoOKg"
+        ):
             _raise_sensitive_write(name, dest)
         return
 
@@ -3298,9 +3683,23 @@ def _check_write_destinations(tool_name: str, binary: str, arg_list: list[str]) 
                 _raise_sensitive_write(name, dest)
         return
 
-    if name == "yq" and any(arg in {"-i", "--inplace"} for arg in arg_list):
-        for path in (arg for arg in arg_list if not arg.startswith("-")):
-            _raise_sensitive_write(name, path)
+    if name == "yq":
+        if any(
+            arg == "--split-exp" or arg.startswith("--split-exp=") or re.match(r"^-[A-Za-z]*s", arg) for arg in arg_list
+        ):
+            raise ValueError(
+                "Blocked by policy: yq: -s/--split-exp writes files named by an expression that cannot be checked"
+            )
+        if any(arg in {"-i", "--inplace"} for arg in arg_list):
+            for path in (arg for arg in arg_list if not arg.startswith("-")):
+                _raise_sensitive_write(name, path)
+        return
+
+    if name not in SYSTEM_UTILITIES:
+        for destination in _flag_values(
+            arg_list, short_flags=frozenset({"-o"}), long_flags=_GENERIC_OUTPUT_LONG_OPTIONS
+        ):
+            _raise_sensitive_write(name, destination)
 
 
 # Tracers whose command line names a program to execute.
@@ -3400,6 +3799,27 @@ def _check_tracer_attach_only(binary: str, arg_list: list[str]) -> None:
                 raise ValueError("Blocked by policy: strace output command executes a shell")
     if not attached:
         raise ValueError(launch_error)
+
+
+def _getopt_operands(arg_list: list[str], value_shorts: str) -> list[str]:
+    """The arguments that are neither short options nor the value of one."""
+    operands: list[str] = []
+    i = 0
+    while i < len(arg_list):
+        arg = arg_list[i]
+        i += 1
+        if arg == "--":
+            operands.extend(arg_list[i:])
+            break
+        if not arg.startswith("-") or arg == "-":
+            operands.append(arg)
+            continue
+        for position, char in enumerate(arg[1:], start=2):
+            if char in value_shorts:
+                if not arg[position:]:
+                    i += 1
+                break
+    return operands
 
 
 def _getopt_flag_given(
@@ -3830,6 +4250,11 @@ def _check_gdb_execution_commands(arg_list: list[str]) -> None:
         if not arg.startswith("-"):
             continue
         name, sep, command = arg.lstrip("-").partition("=")
+        # gdb reads options with getopt_long_only: one dash, any unambiguous prefix.
+        if name in {"x", "ix"} or (
+            len(name) >= 2 and any(option.startswith(name) for option in ("command", "init-command"))
+        ):
+            raise ValueError("Blocked by policy: gdb: command file execution")
         if name not in {"ex", "iex"} and not (
             len(name) >= 2 and any(option.startswith(name) for option in ("eval-command", "init-eval-command"))
         ):
@@ -4229,7 +4654,22 @@ def _check_takajo_policy(arg_list: list[str]) -> None:
             _raise_sensitive_write("takajo", value)
 
 
+_LDD_SYSTEM_ROOTS = ("/bin", "/sbin", "/lib", "/lib32", "/lib64", "/usr")
+
+
+def _check_ldd_policy(arg_list: list[str]) -> None:
+    """ldd runs the program it inspects (its own interpreter included), so only system binaries qualify."""
+    for operand in (arg for arg in arg_list if not arg.startswith("-")):
+        real = os.path.realpath(os.path.join(os.getcwd(), os.path.expanduser(operand)))
+        if not any(real == root or real.startswith(root + os.sep) for root in _LDD_SYSTEM_ROOTS):
+            raise ValueError(
+                "Blocked by policy: ldd executes the file it inspects; use readelf -d or objdump -p on "
+                "files outside the system directories"
+            )
+
+
 _ARGUMENT_POLICIES: dict[str, Callable[[list[str]], None]] = {
+    "ldd": _check_ldd_policy,
     "ssldump": _check_ssldump_policy,
     "pst-utils": _check_readpst_policy,
     "readpst": _check_readpst_policy,
@@ -4246,8 +4686,16 @@ _ARGUMENT_POLICIES: dict[str, Callable[[list[str]], None]] = {
     "netcat": _check_nc_policy,
     "binwalk": _check_binwalk_policy,
     "ip": _check_ip_policy,
+    "nikto": _check_nikto_policy,
+    "less": _check_less_policy,
+    "zless": _check_less_policy,
+    "age": _check_age_policy,
     "xmllint": _check_url_operands_policy,
     "exiv2": _check_url_operands_policy,
+    "convert": _check_image_urls_policy,
+    "identify": _check_image_urls_policy,
+    "magick": _check_image_urls_policy,
+    "zbarimg": _check_image_urls_policy,
     "teamfiltration": _check_teamfiltration_policy,
     "rea": _check_rea_policy,
     "rea-agents": _check_rea_policy,
@@ -4457,6 +4905,10 @@ _GIT_OUTPUT_LONG_OPTIONS = frozenset(
         "--outfile",
         "--outFile",
     }
+)
+# Output options of registry tools that no tool-specific branch above reads.
+_GENERIC_OUTPUT_LONG_OPTIONS = _GIT_OUTPUT_LONG_OPTIONS | frozenset(
+    {"--out", "-output", "--pcap", "--pot", "--potfile-path", "--debug-log", "-debug-log", "--json-export"}
 )
 _GIT_OUTPUT_SHORT_OPTIONS: dict[str, frozenset[str]] = {
     "LaZagne": frozenset({"-output"}),
@@ -4924,6 +5376,24 @@ def _pipeline_args_for_audit(tool_name: str, args: str) -> str:
 
 
 def check_policy(tool_name: str, arg_list: list[str], binary: str | None = None) -> None:
+    """Raise ValueError when the invocation is refused by policy."""
+    _check_policy_rules(tool_name, arg_list, binary)
+    # After the target checks, so an outside host is reported as that rather than as a redirect.
+    if _allow_external():
+        return
+    if "curl" in (tool_name, binary) and _curl_follows_redirects(arg_list):
+        raise ValueError(
+            "Blocked by policy: curl: following redirects could leave the checked target (another host or the "
+            "metadata address). Request the final URL directly, or add --max-redirs 0."
+        )
+    if "wget" in (tool_name, binary) and _wget_follows_redirects(arg_list):
+        raise ValueError(
+            "Blocked by policy: wget: it follows redirects by default, which could leave the checked target "
+            "(another host or the metadata address). Add --max-redirect=0."
+        )
+
+
+def _check_policy_rules(tool_name: str, arg_list: list[str], binary: str | None = None) -> None:
     """Enforce execution policy on the resolved arguments.
 
     Raises ValueError if the command violates policy.

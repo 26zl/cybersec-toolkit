@@ -131,6 +131,9 @@ APT_BIN_NAMES: dict[str, str] = {
     "dnsutils": "dig",
     "openscap-scanner": "oscap",
     "sleuthkit": "fls",
+    "gnuradio": "gnuradio-config-info",
+    "hackrf": "hackrf_info",
+    "pngtools": "pnginfo",
 }
 
 # "special"-method tool name -> primary executable name, for tools installed via

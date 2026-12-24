@@ -68,7 +68,8 @@ _init_backup_storage() {
     _chown_backup_dir || return 1
     # Append, not truncate: a cron schedule keeps the history of earlier runs.
     # shellcheck disable=SC2034  # LOG_FILE is read by lib/common.sh logging
-    if { : >> "$BACKUP_DIR/backup.log"; } 2>/dev/null; then
+    # A link planted at the log path would be written (and chmod-ed) through.
+    if [[ ! -L "$BACKUP_DIR/backup.log" ]] && { : >> "$BACKUP_DIR/backup.log"; } 2>/dev/null; then
         chmod 600 "$BACKUP_DIR/backup.log" 2>/dev/null || true
         LOG_FILE="$BACKUP_DIR/backup.log"
     else
@@ -389,12 +390,16 @@ backup_configs() {
         fi
         if [[ -e "$src" ]]; then
             if ! ensure_dir "$dest/$category" \
-                || ! cp -r -- "$src" "$dest/$category/" 2>/dev/null; then
+                || ! cp -R -- "$src" "$dest/$category/" 2>/dev/null; then
                 log_warn "Failed to back up: $src"
                 failed=$((failed + 1))
             fi
         fi
     done
+
+    if [[ -z "$(find "$dest" -mindepth 1 -type f -print -quit 2>/dev/null)" ]]; then
+        log_warn "No tool configuration was found to back up: the archive is empty"
+    fi
 
     # Restore refuses archives holding links or special files, so leave them out.
     local special
@@ -435,7 +440,7 @@ _restore_tree() {
     local backup="$parent/.cybersec-restore.$$.bak.$base"
     rm -rf -- "$staged" "$backup" 2>/dev/null || true
 
-    if ! cp -r -- "$source" "$staged" 2>/dev/null; then
+    if ! cp -R -- "$source" "$staged" 2>/dev/null; then
         log_warn "Failed to restore: $label"
         rm -rf -- "$staged" 2>/dev/null || true
         return 1
@@ -508,10 +513,13 @@ cmd_backup() {
     _require_crypto_deps
     _init_backup_storage || exit 1
     log_info "Creating backup..."
-    if [[ -e "$BACKUP_PATH" || -e "$BACKUP_PATH.tar.gz" || -e "$BACKUP_PATH.tar.gz.enc" ]]; then
+    # -L as well as -e: a dangling link passes -e, and tar/openssl would write through it.
+    local _dest
+    for _dest in "$BACKUP_PATH" "$BACKUP_PATH.tar.gz" "$BACKUP_PATH.tar.gz.enc" "$BACKUP_PATH.tar.gz.enc.hmac"; do
+        [[ -e "$_dest" || -L "$_dest" ]] || continue
         log_error "Backup destination already exists for timestamp $TIMESTAMP"
         exit 1
-    fi
+    done
     if ! ensure_dir "$BACKUP_PATH"; then
         log_error "Failed to create backup staging directory"
         exit 1
@@ -678,7 +686,7 @@ cmd_restore() {
 
     log_info "Extracting backup..."
     local -a _tar_safe=(-xzf)
-    if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    if grep -q 'GNU tar' < <(tar --version 2>/dev/null); then
         _tar_safe=(--no-same-owner --no-same-permissions -xzf)
     fi
     if ! tar "${_tar_safe[@]}" "$tar_file" -C "$extract_dir"; then
@@ -697,7 +705,7 @@ cmd_restore() {
     # whole backup root — old backups did not always keep them under encrypted/.
     # A current .tar.gz.enc archive is encrypted whole; *.enc inside it are user files.
     if [[ "$backup_file" != *.tar.gz.enc ]] \
-        && find "$restore_root" -name "*.enc" -print -quit 2>/dev/null | grep -q .; then
+        && grep -q . < <(find "$restore_root" -name "*.enc" -print -quit 2>/dev/null); then
         log_info "Legacy encrypted files found — decrypting..."
         # Legacy archives kept them under encrypted/<category>/<dir>/, mirroring the plain layout.
         _legacy_src="$restore_root"

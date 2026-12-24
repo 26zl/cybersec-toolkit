@@ -172,7 +172,8 @@ def check_internal(paths: list[str]) -> int:
     for f in files:
         try:
             text = f.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except OSError as exc:
+            problems.append(f"{f.relative_to(ROOT)}: cannot be read ({exc.strerror})")
             continue
         problems += internal_problems(str(f.relative_to(ROOT)), text, ROOT, cache)
     for problem in problems:

@@ -1922,8 +1922,10 @@ class TestSystemUtilityNetworkPolicy:
     @patch("mcp_server.security._allow_external", return_value=False)
     def test_file_list_flag_variants_blocked(self, _mock_ext, tool, arg) -> None:
         """=joined / attached file-list flag forms must be blocked, not just `-flag file`."""
+        # The cap keeps wget's redirect rule out of the way of the rule under test.
+        args = ["--max-redirect=0", arg] if tool == "wget" else [arg]
         with pytest.raises(ValueError):
-            check_policy(tool, [arg])
+            check_policy(tool, args)
 
     @patch("mcp_server.security._allow_external", return_value=False)
     def test_httpx_location_flag_not_overblocked(self, _mock_ext) -> None:
@@ -2040,7 +2042,7 @@ class TestSensitiveWriteGuard:
 
     @patch("mcp_server.security._allow_external", return_value=False)
     def test_wget_output_to_tmp_allowed(self, _mock_ext) -> None:
-        check_policy("wget", ["http://127.0.0.1/x", "-O", "/tmp/x"])
+        check_policy("wget", ["--max-redirect=0", "http://127.0.0.1/x", "-O", "/tmp/x"])
 
     @pytest.mark.parametrize(
         ("tool", "args"),
@@ -2863,7 +2865,7 @@ class TestExecCapableUtilityFlags:
             ("zip", ["--unzip-command=cmd", "o.zip", "f"]),
             ("exiftool", ["-if", 'system("id")', "f"]),
             ("exiftool", ["-p", "fmt", "f"]),
-            ("wget", ["--use-askpass=/tmp/x", "127.0.0.1"]),
+            ("wget", ["--max-redirect=0", "--use-askpass=/tmp/x", "127.0.0.1"]),
             ("openssl", ["enc", "-engine", "/tmp/e.so"]),
         ],
     )
@@ -2927,7 +2929,7 @@ class TestLongOptionAbbreviation:
             ("awk", ["--fil=x.awk", "d"]),
             ("awk", ["--so=BEGIN{}", "d"]),
             ("awk", ["--lo=x.so", "d"]),
-            ("wget", ["--inp", "list.txt"]),
+            ("wget", ["--max-redirect=0", "--inp", "list.txt"]),
             ("sed", ["--in-plac", "s/a/b/", "f"]),
             ("sed", ["--i", "s/a/b/", "f"]),
             ("awk", ["--e", "x.awk", "d"]),
@@ -2949,7 +2951,7 @@ class TestLongOptionAbbreviation:
             ("tar", ["--to-stdout", "-xf", "a.tar"]),
             ("awk", ["--field-separator=,", "{print}", "d"]),
             ("awk", ["--sandbox", "BEGIN{print 1}"]),
-            ("wget", ["--input-metalink=m", "https://10.0.0.1/"]),
+            ("wget", ["--input-metalink=m", "--max-redirect=0", "https://10.0.0.1/"]),
             ("sed", ["--separate", "s/a/b/", "f"]),
             ("curl", ["--connect-timeout", "5", "http://10.0.0.1"]),  # not an abbrev parser
         ],
@@ -3385,13 +3387,13 @@ class TestTextUtilityWriteGuard:
             ("cp", ["-vt", "out", "notes.txt"]),
             ("mv", ["--suffix=.bak", "notes.txt", "old.txt"]),
             ("tar", ["-xf", "a.tar", "--dir=out"]),
-            ("wget", ["--output-doc=page.html", "http://10.0.0.5/x"]),
+            ("wget", ["--output-doc=page.html", "--max-redirect=0", "http://10.0.0.5/x"]),
             ("gpg", ["--outp", "plain.txt", "--decrypt", "a.gpg"]),
-            ("curl", ["-sLo", "page.html", "http://10.0.0.5/x"]),
+            ("curl", ["-sLo", "page.html", "--max-redirs", "0", "http://10.0.0.5/x"]),
             ("curl", ["-sS", "-X", "POST", "-H", "Accept: text/plain", "-d", "a=b", "http://10.0.0.5/x"]),
             ("curl", ["-sXPOST", "-HAccept:text/plain", "http://10.0.0.5/x"]),
-            ("wget", ["-qO", "page.html", "http://10.0.0.5/x"]),
-            ("wget", ["-qO-", "http://10.0.0.5/x"]),
+            ("wget", ["-qO", "page.html", "--max-redirect=0", "http://10.0.0.5/x"]),
+            ("wget", ["-qO-", "--max-redirect=0", "http://10.0.0.5/x"]),
             ("unzip", ["-od", "out", "a.zip"]),
             ("unzip", ["-Psecretdata", "-d", "out", "a.zip"]),
             ("unzip", ["a.zip", "-x", "docs/*", "-d", "out"]),
@@ -3769,7 +3771,7 @@ class TestPolicyVariants:
             ["-oKey.pem", "http://127.0.0.1/"],
             ["-cTmp.jar", "http://127.0.0.1/"],
             ["-DTrace.txt", "http://127.0.0.1/"],
-            ["-sLoFd.bin", "http://127.0.0.1/"],
+            ["-sLoFd.bin", "--max-redirs", "0", "http://127.0.0.1/"],
         ],
     )
     def test_curl_benign_allowed(self, offline, args) -> None:
@@ -3800,7 +3802,7 @@ class TestPolicyVariants:
         ],
     )
     def test_wget_variants_blocked(self, offline, args) -> None:
-        _blocked("wget", args)
+        _blocked("wget", ["--max-redirect=0", *args])
 
     def test_wget_execute_with_external_targets_allowed(self, monkeypatch) -> None:
         monkeypatch.setenv("CYBERSEC_MCP_ALLOW_EXTERNAL", "1")
@@ -3808,15 +3810,17 @@ class TestPolicyVariants:
         check_policy("wget", ["-e", "use_proxy=on", "-e", "https_proxy=http://127.0.0.1:8080", "https://a.test/"])
 
     def test_wget_benign_allowed(self, offline) -> None:
-        check_policy("wget", ["-q", "-O", "page.html", "http://127.0.0.1/"])
-        # An attached output name holding an "i" is not the -i URL list.
-        check_policy("wget", ["-Oindex.html", "http://127.0.0.1/"])
-        check_policy("wget", ["-qOfile.bin", "http://127.0.0.1/"])
-        check_policy("wget", ["-Psite", "-ai.log", "http://127.0.0.1/"])
-        check_policy("wget", ["-e", "robots=off", "-r", "http://127.0.0.1/"])
-        check_policy("wget", ["--execute=Use-Proxy = off", "http://127.0.0.1/"])
-        # An attached output name holding an "e" is not -e.
-        check_policy("wget", ["-qOexport.html", "http://127.0.0.1/"])
+        for args in (
+            ["-q", "-O", "page.html"],
+            # An attached output name holding an "i" is not the -i URL list, one holding an "e" is not -e.
+            ["-Oindex.html"],
+            ["-qOfile.bin"],
+            ["-Psite", "-ai.log"],
+            ["-qOexport.html"],
+            ["-e", "robots=off", "-r"],
+            ["--execute=Use-Proxy = off"],
+        ):
+            check_policy("wget", [*args, "--max-redirect=0", "http://127.0.0.1/"])
 
     @pytest.mark.parametrize(
         "args",
@@ -4126,7 +4130,7 @@ class TestTargetParsing:
         monkeypatch.delenv("CYBERSEC_MCP_ALLOW_EXTERNAL", raising=False)
         _private_dns(monkeypatch)
         _blocked("curl", [url])
-        _blocked("wget", [url])
+        _blocked("wget", ["--max-redirect=0", url])
 
     def test_alibaba_metadata_endpoint_blocked(self, offline) -> None:
         _blocked("curl", ["http://100.100.100.200/latest/meta-data"])

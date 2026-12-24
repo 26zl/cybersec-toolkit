@@ -3458,6 +3458,58 @@ EOF
     [[ "$(wc -l < "$TEST_TMPDIR/sleeps" | tr -d ' ')" == "1" ]]
 }
 
+@test "_gh_api_get keeps the rate-limit warning out of the JSON it returns" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    _gh_api_cache_init
+    _CURL_OPTS_DONE=true; _CURL_OPTS=(-sSL); _GH_TOKEN_SET=false
+    curl() {
+        local out=""
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        echo x >> "$TEST_TMPDIR/curl_calls"
+        if [[ "$(wc -l < "$TEST_TMPDIR/curl_calls" | tr -d ' ')" == "1" ]]; then printf 403; return 0; fi
+        printf '{"ok":true}' > "$out"
+        printf 200
+    }
+    sleep() { :; }
+    local body
+    body=$(_gh_api_get "https://api.github.com/repos/x/y" 2>"$TEST_TMPDIR/err")
+    [[ "$body" == '{"ok":true}' ]]
+    grep -q "rate limit hit" "$TEST_TMPDIR/err"
+}
+
+@test "_gh_api_get returns nothing on a 404 in verbose mode, so the prerelease fallback runs" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    _gh_api_cache_init
+    _CURL_OPTS_DONE=true; _CURL_OPTS=(-sSL); _GH_TOKEN_SET=true
+    VERBOSE=true
+    curl() { printf 404; }
+    local body
+    body=$(_gh_api_get "https://api.github.com/repos/x/y" 2>"$TEST_TMPDIR/err") || true
+    [[ -z "$body" ]]
+    grep -q "HTTP 404" "$TEST_TMPDIR/err"
+}
+
+@test "_gh_api_get keeps the gh token notice out of the JSON it returns" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    _gh_api_cache_init
+    unset GITHUB_TOKEN
+    _CURL_OPTS_DONE=false
+    gh() { echo dummy-token; }
+    curl() {
+        local out=""
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        printf '{"ok":true}' > "$out"
+        printf 200
+    }
+    local body
+    body=$(_gh_api_get "https://api.github.com/repos/x/y" 2>"$TEST_TMPDIR/err")
+    [[ "$body" == '{"ok":true}' ]]
+    grep -q "token from gh CLI" "$TEST_TMPDIR/err"
+}
+
 @test "_gh_api_get does not sleep after the final failed attempt" {
     source_libs --installers debian apt
     make_test_tmpdir
@@ -3691,4 +3743,138 @@ sys.exit(0 if len(hits) == 1 else 1)
 
     [[ -d "$repo/venv/existing-deps" ]]
     [[ "$_SETUP_GIT_DEP_WARN" == true ]]
+}
+
+# install_metasploit must count every failed repo-key check, or the run reports success
+
+_metasploit_key_fixture() {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    LOG_FILE="$TEST_TMPDIR/log"
+    IS_DOCKER=true
+    PKG_MANAGER=apt
+    TOTAL_TOOL_FAILURES=0
+    command_exists() { return 1; }
+    pkg_install() { return 1; }
+    _start_spinner() { :; }
+    _stop_spinner() { :; }
+    curl() {
+        local out
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        printf 'key\n' > "$out"
+    }
+}
+
+@test "install_metasploit counts a repo key with an unexpected fingerprint as a failure" {
+    _metasploit_key_fixture
+    gpg() { printf 'pub:-:4096:1:AAAA\nfpr:::::::::0000000000000000000000000000000000000000:\n'; }
+    local rc=0
+    install_metasploit || rc=$?
+    [[ $rc -eq 1 ]]
+    [[ "$TOTAL_TOOL_FAILURES" -eq 1 ]]
+}
+
+@test "install_metasploit counts a repo key that is not a single key as a failure" {
+    _metasploit_key_fixture
+    gpg() { :; }
+    local rc=0
+    install_metasploit || rc=$?
+    [[ $rc -eq 1 ]]
+    [[ "$TOTAL_TOOL_FAILURES" -eq 1 ]]
+}
+
+@test "install_metasploit counts an empty repo key download as a failure" {
+    _metasploit_key_fixture
+    curl() {
+        local out
+        while [[ $# -gt 0 ]]; do [[ "$1" == "-o" ]] && out="$2"; shift; done
+        : > "$out"
+    }
+    local rc=0
+    install_metasploit || rc=$?
+    [[ $rc -eq 1 ]]
+    [[ "$TOTAL_TOOL_FAILURES" -eq 1 ]]
+}
+
+@test "_install_staged_bin keeps the installed binary when the copy fails part-way" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    mkdir -p "$TEST_TMPDIR/stage" "$TEST_TMPDIR/bin"
+    printf 'old\n' > "$TEST_TMPDIR/bin/tool"
+    printf 'new\n' > "$TEST_TMPDIR/stage/tool"
+    install() { local last="${*: -1}"; printf 'trunc' > "$last"; return 1; }
+    run _install_staged_bin "$TEST_TMPDIR/stage/tool" "$TEST_TMPDIR/bin/tool"
+    assert_failure
+    [[ "$(cat "$TEST_TMPDIR/bin/tool")" == "old" ]]
+    [[ -e "$TEST_TMPDIR/stage/tool" ]]
+    [[ -z "$(ls "$TEST_TMPDIR/bin" | grep -v '^tool$')" ]]
+}
+
+@test "_install_staged_bin replaces an existing binary on success" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    mkdir -p "$TEST_TMPDIR/stage" "$TEST_TMPDIR/bin"
+    printf 'old\n' > "$TEST_TMPDIR/bin/tool"
+    printf 'new\n' > "$TEST_TMPDIR/stage/tool"
+    _install_staged_bin "$TEST_TMPDIR/stage/tool" "$TEST_TMPDIR/bin/tool"
+    [[ "$(cat "$TEST_TMPDIR/bin/tool")" == "new" ]]
+    [[ "$(ls "$TEST_TMPDIR/bin")" == "tool" ]]
+}
+
+@test "remove_special_tool foundry removes only links into the Foundry directory" {
+    source_libs --installers debian apt
+    make_test_tmpdir
+    export PIPX_BIN_DIR="$TEST_TMPDIR/bin"
+    _builder_home() { printf '%s\n' "$TEST_TMPDIR/home"; }
+    mkdir -p "$PIPX_BIN_DIR" "$TEST_TMPDIR/home/.foundry/bin" "$TEST_TMPDIR/other"
+    : > "$TEST_TMPDIR/home/.foundry/bin/forge"
+    : > "$TEST_TMPDIR/other/cast"
+    ln -s "$TEST_TMPDIR/home/.foundry/bin/forge" "$PIPX_BIN_DIR/forge"
+    ln -s "$TEST_TMPDIR/other/cast" "$PIPX_BIN_DIR/cast"
+    : > "$PIPX_BIN_DIR/anvil"
+
+    run remove_special_tool foundry
+    assert_success
+    [[ ! -e "$PIPX_BIN_DIR/forge" && ! -L "$PIPX_BIN_DIR/forge" ]]
+    [[ -L "$PIPX_BIN_DIR/cast" ]]
+    [[ -f "$PIPX_BIN_DIR/anvil" ]]
+    [[ ! -d "$TEST_TMPDIR/home/.foundry/bin" ]]
+}
+
+@test "pipx setuptools injection uses a range that keeps pkg_resources and has the CVE fix" {
+    run grep -c "setuptools>=78.1.1,<82" "$PROJECT_ROOT/lib/installers.sh" "$PROJECT_ROOT/modules/cracking.sh"
+    [[ "$output" == *"installers.sh:1"* && "$output" == *"cracking.sh:1"* ]]
+    run grep -rn "setuptools<75" "$PROJECT_ROOT/lib" "$PROJECT_ROOT/modules"
+    assert_failure
+}
+
+_rustup_fixture() {
+    source_libs --installers debian apt
+    source "$PROJECT_ROOT/lib/shared.sh"
+    make_test_tmpdir
+    REQUIRE_CHECKSUMS=false SUDO_USER="" SKIP_SOURCE=false SKIP_CARGO=false LOG_FILE=/dev/null
+    SYS_ARCH=amd64
+    CALLS="$TEST_TMPDIR/calls"
+    command_exists() { return 1; }
+    compgen() { return 1; }
+    curl() { echo "curl $*" >> "$CALLS"; return 1; }
+    _as_builder() { echo "builder $1" >> "$CALLS"; return 0; }
+}
+
+@test "ensure_cargo installs a pinned rustup-init and never fetches sh.rustup.rs on x86_64" {
+    _rustup_fixture
+    _download_pinned() { echo "pinned $1 $2" >> "$CALLS"; : > "$3"; }
+    run ensure_cargo
+    grep -q "^pinned https://static.rust-lang.org/rustup/archive/${RUSTUP_INIT_VERSION}/x86_64-unknown-linux-gnu/rustup-init ${RUSTUP_INIT_SHA256_X86_64}$" "$CALLS"
+    grep -q "^builder '.*/rustup-init' -y$" "$CALLS"
+    ! grep -q "sh.rustup.rs" "$CALLS"
+}
+
+@test "ensure_cargo does not run rustup-init whose hash does not match" {
+    _rustup_fixture
+    _download_pinned() { echo "pinned $1" >> "$CALLS"; return 1; }
+    run ensure_cargo
+    assert_failure
+    ! grep -q "^builder" "$CALLS"
+    ! grep -q "sh.rustup.rs" "$CALLS"
 }

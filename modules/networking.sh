@@ -38,6 +38,10 @@ NET_GIT_NAMES=(bettercap dnscat2 nipe PRET pwnat dnschef yersinia)
 declare -gA NET_PACKAGE_BIN_NAMES=([ssldump]=ssldump)
 
 install_module_networking() {
+    # Must run before the package install: debconf answers are read by the postinst.
+    if [[ "$PKG_MANAGER" == "apt" ]]; then
+        echo "wireshark-common wireshark-common/install-setuid boolean false" | debconf-set-selections 2>/dev/null || true
+    fi
     install_apt_batch "Networking - Packages" "${NET_PACKAGES[@]}"
     install_pipx_batch "Networking - Python" "${NET_PIPX[@]}"
     install_go_batch "Networking - Go" "${NET_GO[@]}"
@@ -47,9 +51,4 @@ install_module_networking() {
 
     # RustScan (Rust-based port scanner)
     install_cargo_batch "Networking - Rust" "${NET_CARGO[@]}" || true
-
-    # Wireshark non-interactive config (Debian/Ubuntu — not Termux)
-    if [[ "$PKG_MANAGER" == "apt" ]]; then
-        echo "wireshark-common wireshark-common/install-setuid boolean false" | debconf-set-selections 2>/dev/null || true
-    fi
 }

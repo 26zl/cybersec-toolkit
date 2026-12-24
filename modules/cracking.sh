@@ -63,10 +63,13 @@ install_module_cracking() {
         log_info "Installing patator (excluding cx-Oracle)..."
         local _pat_dir="$GITHUB_TOOL_DIR/patator"
         local _pat_esc; _pat_esc="$(_escape_single_quoted "$_pat_dir")"
+        # A directory that predates the toolkit is recorded as existing, so remove/update leave it alone.
+        local _pat_ver="latest"
+        [[ "$(_tree_provenance patator "$_pat_dir")" == "existing" ]] && _pat_ver="existing"
         mkdir -p "$_pat_dir" && _chown_for_builder "$_pat_dir"
         if _as_builder "python3 -m venv '$_pat_esc/venv' \
                 && '$_pat_esc/venv/bin/pip' install -q patator --no-deps \
-                && '$_pat_esc/venv/bin/pip' install -q setuptools paramiko pycurl ajpy \
+                && '$_pat_esc/venv/bin/pip' install -q 'setuptools>=78.1.1,<82' paramiko pycurl ajpy \
                    impacket psycopg2-binary pycryptodomex dnspython IPy pysnmp \
                    telnetlib-313-and-up" >> "$LOG_FILE" 2>&1; then
             # Optional dep that fails without system headers — not an error
@@ -74,7 +77,7 @@ install_module_cracking() {
                 || log_debug "patator: mysqlclient skipped (needs libmysqlclient-dev)"
             ln -sf "$_pat_dir/venv/bin/patator" "$PIPX_BIN_DIR/patator"
             log_success "patator installed"
-            track_version "patator" "special" "latest"
+            track_version "patator" "special" "$_pat_ver"
         else
             log_error "Failed pipx: patator"
             TOTAL_TOOL_FAILURES=$((TOTAL_TOOL_FAILURES + 1))

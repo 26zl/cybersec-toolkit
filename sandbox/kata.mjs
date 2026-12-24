@@ -97,6 +97,15 @@ export const clientMessage = (error) => {
   return `The sandbox did not start: ${message}`;
 };
 
+/** A scope is loaded into the sandbox's network namespace; a shared one would be the host's. */
+export const assertScopeNetwork = (network, scoped) => {
+  if (scoped && /^(host|container:)/i.test(network ?? '')) {
+    throw new Error(
+      `A network scope cannot be enforced on '--network ${network}': the rules would load into a namespace the sandbox shares.`,
+    );
+  }
+};
+
 const assertKataRuntime = (name, allowUnsafe) => {
   // A non-Kata runtime is a namespace container sharing the host kernel — the
   // thing this provider exists to avoid — so it is never silently used.
@@ -587,6 +596,7 @@ export const kata = (options = {}) => {
       if (scope && /^(root|0+)$/i.test(resolved.user.split(':')[0])) {
         throw new Error('A network scope cannot be enforced when the sandbox user is root; unset CYBERSEC_SANDBOX_USER.');
       }
+      assertScopeNetwork(resolved.network, Boolean(scope));
       const runtime = selectRuntime(await readRuntimes(), resolved.runtime, {
         allowUnsafe: resolved.allowUnsafeRuntime,
       });
